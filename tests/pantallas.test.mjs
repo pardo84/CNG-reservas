@@ -1,0 +1,15 @@
+// Las pantallas con datos inventados: que se abran sin errores, no se salgan de ancho y hagan lo que dicen.
+import assert from 'node:assert/strict'; import { pathToFileURL, fileURLToPath } from 'node:url'; import path from 'node:path';
+const { chromium } = await import('playwright'), U = pathToFileURL(fileURLToPath(new URL('../index.html', import.meta.url))).href, dir = process.argv[2];
+const n = await chromium.launch(), errores = [];
+const abre = async (h = '', w = 360) => { const p = await n.newPage({ viewport: { width: w, height: 740 }, timezoneId: 'America/New_York' }); p.on('pageerror', e => errores.push(e.message)); await p.goto(U + h); return p; };
+const foto = async (p, k) => { assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), k + ' se sale de ancho'); if (dir) await p.screenshot({ path: path.join(dir, k + '.png') }); };
+try {
+  const p = await abre(); await p.waitForSelector('.lista'); await p.click('.dia >> nth=2'); await p.waitForSelector('.lista .fila'); await foto(p, 'clases');
+  await p.click('text=Pilates'); await foto(p, 'clase'); await p.click('#ya'); await p.waitForSelector('#hoja:not([open])', { state: 'attached' });
+  await p.click('.dia >> nth=9'); await p.waitForSelector('.lista .fila'); await p.click('text=Hatha ioga'); await foto(p, 'cerrada'); await p.click('#una'); assert.match(await p.innerText('#m'), /Una vez/); await foto(p, 'auto');
+  assert.equal(await p.evaluate(() => window.__atras()), true); await p.click('nav >> text=Mis reservas'); await p.waitForSelector('[data-a]'); await foto(p, 'mias'); await p.click('[data-a] >> nth=0'); await foto(p, 'anular'); await p.click('#si'); await p.waitForSelector('text=Reserva anulada'); assert.equal(await p.locator('[data-a]').count(), 1);
+  await p.click('nav >> text=Ajustes'); await foto(p, 'ajustes'); await p.click('#perm'); await foto(p, 'permisos'); await p.click('[data-p]'); assert.equal(await p.locator('[data-p]').count(), 0);
+  const q = await abre('#nuevo', 320); await foto(q, 'nuevo'); await q.click('#n'); await q.fill('#no', '<b>Eva</b>'); await q.fill('#us', '1'); await q.fill('#cl', 'x'); await foto(q, 'socio'); await q.click('#g'); await q.waitForSelector('text=Batería sin'); assert.equal(await q.locator('b b').count(), 0);
+  assert.deepEqual(errores, []); console.log('Pantallas: todo bien');
+} finally { await n.close(); }

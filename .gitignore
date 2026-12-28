@@ -1,0 +1,9 @@
+node_modules/
+android/build/
+android/assets/
+android/res/values/generado.xml
+*.jks
+*.apk
+*.idsig
+firma*.txt
+package*.json

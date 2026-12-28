@@ -1,0 +1,56 @@
+// Imita lo que la app usa de la web del gimnasio. Todos los datos son inventados.
+import http from 'node:http';
+export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, conflicto = false, muda = false } = {}) {
+  const S = { abre, latencia, animada, plenas, conflicto, muda, sesiones: new Map(), reservas: [], registro: [], caduca() { this.sesiones.clear(); }, n: 100 };
+  const pag = (cuerpo, js = '') => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>.modal{display:none;position:fixed;top:0;background:#fff}.fade{transition:opacity .15s}.day{display:inline-block}</style></head><body>${cuerpo}<script>${js}</script></body></html>`;
+  const entrada = err => pag(`<form method="post" class="form-signin" action="/cat"><input id="otro"></form><form method="post" action="" id="formEditar">${err ? `<div class="alert-danger">${err}</div>` : ''}<input id="myusername" name="myusername"><input type="password" id="mypassword" name="mypassword"><input type="checkbox" id="recordar" name="recordar"><input type="submit" value="Entrar"></form>`);
+  const DIAS = ['DIUMENGE', 'DILLUNS', 'DIMARTS', 'DIMECRES', 'DIJOUS', 'DIVENDRES', 'DISSABTE'];
+  const grilla = (iso, u) => { const d = new Date(iso + 'T12:00:00Z'), l = new Date(d - ((d.getUTCDay() + 6) % 7) * 864e5); let h = '';
+    for (let i = 0; i < 7; i++) { const f = new Date(+l + i * 864e5).toISOString().slice(0, 10), k = f.replace(/-/g, '');
+      h += `<div class="day ${f}">` + [['FULL BODY', '06:15', '07:00', 'SALA 2'], ['PILATES', '08:15', '09:15', 'SALA 3'], ['PILATES', '09:15', '10:00', 'SALA 3'], ['PILATES SUAU', '09:15', '10:00', 'SALA 1']].map(([n, a, b, s], j) => {
+        const r = S.reservas.some(x => x.u === u && x.f === f && x.n === n && x.a === a);
+        return `<div class="class${r ? ' booked' : ''}" id="${k}_${j}" onclick="abreClase('${f}','${n}','${a}')"><div>${n}</div><div>${a} - ${b}</div><div>${s}</div><div>${S.plenas ? '20/20' : '3/20'}</div></div>`; }).join('') + '</div>'; }
+    return h; };
+  const JS = `
+    const llama=(p,f)=>{const x=new XMLHttpRequest();x.open('POST',p);x.onload=()=>x.status===200&&f(JSON.parse(x.responseText));x.send()};
+    let q=null; const m=(id,t)=>{const e=document.getElementById(id);if(t)e.querySelector('.t').innerText=t;
+      if(e.classList.contains('fade')){setTimeout(()=>{e.style.display='block';e.classList.add('show')},150)}else{e.style.display='block';e.classList.add('show')}};
+    window.jaxon_cambiarFechaCalendario=iso=>llama('/x/semana?f='+iso,r=>{document.getElementById('cal').innerHTML=r.h});
+    window.abreClase=(f,n,a)=>{q={f,n,a};llama('/x/abre?'+new URLSearchParams(q),r=>r.ok?m('ferreserva'):m('CondicionsModal',r.t))};
+    window.confirma=()=>llama('/x/reserva?'+new URLSearchParams(q),r=>{if(!r.ok)return m('CondicionsModal',r.t);const e=document.getElementById('ferreserva');e.style.display='none';e.classList.remove('show');if(!r.muda)jaxon_cambiarFechaCalendario(q.f)});`;
+  const fade = () => S.animada ? 'fade' : '';
+  S.servidor = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x'), sid = /(?:^|; )SID=(\w+)/.exec(req.headers.cookie || '')?.[1], quien = S.sesiones.get(sid), t = Date.now();
+    let datos = ''; req.on('data', d => datos += d); req.on('end', () => setTimeout(() => {
+      const html = (h, c = 200, cab = {}) => { res.writeHead(c, { 'Content-Type': 'text/html; charset=utf-8', ...cab }); res.end(h); };
+      const json = o => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+      if (u.pathname === '/favicon.ico') { S.registro.push({ q: 'icono', t }); return html('', 404); }
+      if (u.pathname === '/cat') {
+        if (req.method === 'POST') { const p = new URLSearchParams(datos), n = p.get('myusername'); S.registro.push({ q: 'entra', t, u: n });
+          if (p.get('mypassword') !== 'clave-' + n) return html(entrada('Usuari o contrasenya incorrectes'));
+          const s = 's' + Math.random().toString(36).slice(2); S.sesiones.set(s, n); return html('', 302, { 'Set-Cookie': `SID=${s}; Path=/`, Location: '/cat/poliwin/reserves' }); }
+        return html(entrada()); }
+      if (!quien) return html('', 302, { Location: '/cat' });
+      if (u.pathname === '/cat/poliwin/reserves') return html(pag('<a href="/cat/poliwin/groupclasses/dataAct/abc123">ACTIVITATS DIRIGIDES</a>'));
+      if (u.pathname.startsWith('/cat/poliwin/groupclasses')) return html(pag(`<div id="cal">${grilla(new Date().toISOString().slice(0, 10), quien)}</div>
+        <div id="CondicionsModal" class="modal ${fade()}"><div class="t"></div><button id="Tancar">Tancar</button></div><div id="modal" class="modal ${fade()}"><div class="t"></div></div>
+        <div id="ferreserva" class="modal ${fade()}"><button id="boto_confirmar_reserva" onclick="confirma()">Reservar</button></div>`, JS));
+      if (u.pathname === '/x/semana' && S.caida) return html('', 500);
+      if (u.pathname === '/x/semana') return json({ h: S.vacia ? '' : grilla(u.searchParams.get('f'), quien) });
+      const f = u.searchParams.get('f'), n = u.searchParams.get('n'), a = u.searchParams.get('a');
+      if (u.pathname === '/x/abre' || u.pathname === '/x/reserva') {
+        const abierta = t >= S.abre; S.registro.push({ q: u.pathname.slice(3), t, u: quien, abierta, f, n, a });
+        if (!abierta) return json({ t: "Fora d'horari: encara no es pot reservar" });
+        if (S.plenas) return json({ t: 'La classe és plena' });
+        if (S.conflicto) return json({ t: 'Ja tens una altra reserva en aquesta franja' });
+        if (u.pathname === '/x/reserva') S.reservas.push({ id: ++S.n, u: quien, f, n, a });
+        return json({ ok: 1, muda: S.muda }); }
+      if (u.pathname.startsWith('/cat/poliwin/mevesreserves')) return html(pag(S.reservas.filter(r => r.u === quien).map(r => { const [y, mo, d] = r.f.split('-');
+        return `<div><h3>${DIAS[new Date(r.f + 'T12:00:00Z').getUTCDay()]} ${d}/${mo}/${y}</h3><div><div>${r.n}</div><div>${r.a} - 10:00</div><div>SALA 3</div><a onclick="AnularReservaBootstrap('${r.id}')">Anul·lar</a></div></div>`; }).join('') || '<p>Sense reserves</p>'));
+      const an = /anularreserva\/(\d+)\/s/.exec(u.pathname);
+      if (an) { S.registro.push({ q: 'anula', t, u: quien }); if (!S.noAnula) S.reservas = S.reservas.filter(r => !(r.id === +an[1] && r.u === quien)); return html('', 302, { Location: '/cat/poliwin/mevesreserves/' }); }
+      html('no', 404);
+    }, S.latencia / 2)); });
+  S.escucha = (p = 0) => new Promise(ok => S.servidor.listen(p, '0.0.0.0', () => ok(S.servidor.address().port)));
+  return S;
+}

@@ -1,0 +1,30 @@
+// El motor contra la web simulada, en un Chromium de verdad. Necesita playwright (npm i --no-save playwright).
+import fs from 'node:fs'; import assert from 'node:assert/strict'; import { crea } from './web-simulada.mjs';
+const { chromium } = await import('playwright');
+const MOTOR = fs.readFileSync(new URL('../motor/reserva.js', import.meta.url), 'utf8');
+const nav = await chromium.launch(); let n = 0;
+const en = d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10), ISO = en(7);
+async function caso(nombre, opc, f) {
+  const S = crea(opc), p = await S.escucha(), ctx = await nav.newContext({ viewport: { width: 1280, height: 900 } }), g = await ctx.newPage(), B = `http://127.0.0.1:${p}`;
+  const rg = (m, ...a) => g.evaluate(([src, m, a]) => { (0, eval)(src); return window.__rg[m](...a); }, [MOTOR, m, a]);
+  const hasta = async (fn, ms = 4000) => { const t = Date.now(); for (;;) { const r = await fn().catch(() => null); if (r) return r; if (Date.now() - t > ms) throw new Error('tiempo agotado: ' + nombre); await new Promise(r => setTimeout(r, 15)); } };
+  const entra = async (u = 'ana', c = 'clave-' + u) => { await g.goto(B + '/cat/poliwin/reserves'); assert.equal((await rg('estado')).entrada, true); await rg('entra', u, c); };
+  const calendario = async () => { await entra(); await hasta(async () => (await rg('estado')).dentro); await rg('irActividades'); await hasta(async () => (await rg('calendario', ISO)).listo); await rg('pideFecha', ISO); await hasta(async () => (await rg('calendario', ISO)).nuevas); };
+  const intenta = async q => (await rg('intenta', { fecha: ISO, ...q })) || hasta(() => rg('mira'), 6000);
+  try { await f({ S, g, B, rg, hasta, entra, calendario, intenta }); console.log('bien ', nombre); n++; } finally { await ctx.close(); S.servidor.close(); S.servidor.closeAllConnections(); }
+}
+const FB = { actividad: 'Full Body', inicio: '06:15' };
+try {
+  await Promise.all([
+    caso('contraseña incorrecta', {}, async c => { await c.entra('ana', 'mal'); const e = await c.hasta(async () => { const e = await c.rg('estado'); return e.error && e; }); assert.match(e.error, /incorrectes/); assert.equal(e.dentro, false); }),
+    caso('lista y localiza la clase exacta', {}, async c => { await c.calendario(); const l = await c.rg('clases', ISO); assert.equal(l.length, 4); assert.deepEqual([l[0].nombre, l[0].inicio, l[0].ocupadas, l[0].plazas, l[0].sala], ['FULL BODY', '06:15', 3, 20, 'SALA 2']);
+      const x = await c.rg('localiza', { fecha: ISO, actividad: 'pilates', inicio: '9:15' }); assert.match(x.texto, /^PILATES 09:15/); assert.equal((await c.rg('localiza', { fecha: ISO, actividad: 'Yoga', inicio: '09:15' })).hay, false); }),
+    caso('cerrada, luego reserva en el día correcto', { abre: Infinity }, async c => { await c.calendario(); assert.equal((await c.intenta(FB)).estado, 'cerrada'); c.S.abre = 0; const r = await c.intenta(FB); assert.equal(r.estado, 'reservada'); assert.equal(c.S.reservas.length, 1); assert.equal(c.S.reservas[0].f, ISO); assert.equal((await c.intenta(FB)).estado, 'ya_reservada'); }),
+    caso('llena', { plenas: true }, async c => { await c.calendario(); assert.equal((await c.intenta(FB)).estado, 'llena'); }),
+    caso('conflicto de horario', { conflicto: true }, async c => { await c.calendario(); assert.equal((await c.intenta(FB)).estado, 'conflicto'); }),
+    caso('el simulacro no reserva', {}, async c => { await c.calendario(); assert.equal((await c.intenta({ ...FB, simulacro: true })).estado, 'simulacro'); await new Promise(r => setTimeout(r, 200)); assert.equal(c.S.reservas.length, 0); }),
+    caso('sin confirmación: se comprueba en Mis reservas y se anula', { muda: true }, async c => { await c.calendario(); assert.equal((await c.intenta(FB)).estado, 'enviada'); await c.g.goto(c.B + '/cat/poliwin/mevesreserves/'); const [r] = await c.rg('reservas'); assert.deepEqual([r.fecha, r.inicio, r.actividad, r.sala], [ISO, '06:15', 'FULL BODY', 'SALA 3']); await c.g.goto(`${c.B}/cat/poliwin/anularreserva/${r.id}/s`); assert.equal((await c.rg('reservas')).length, 0); }),
+    caso('sesión caducada', {}, async c => { await c.calendario(); c.S.caduca(); await c.g.goto(c.B + '/cat/poliwin/reserves'); assert.equal((await c.rg('estado')).entrada, true); }),
+  ]);
+} finally { await nav.close(); }
+console.log(n + ' pruebas del motor, todas bien');

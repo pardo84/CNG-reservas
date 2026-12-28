@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="app-version" content="1.0.0" data-serial="" data-code="0" data-repo="">
+<title>Reservas Gym</title>
+<style>
+:root{--fondo:#0E1B2C;--capa:#16273C;--capa2:#20354F;--linea:#2B425F;--texto:#F1F5FA;--suave:#A9BBD0;--marca:#FFC24B;--sobre:#2A1C00;--bien:#7FE0A8;--mal:#FF9C8F;color-scheme:dark}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--fondo);color:var(--texto);font:16px/1.45 Roboto,system-ui,sans-serif;padding-bottom:88px;-webkit-tap-highlight-color:transparent;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}h1{font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-.01em}h2{font-size:18px;font-weight:600}
+button,input,select{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;text-align:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--marca);outline-offset:2px}
+[hidden]{display:none!important}
+main{max-width:640px;margin:0 auto;padding:20px 16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;min-height:48px}
+.suave{color:var(--suave)}.peq{font-size:14px}.num{font-variant-numeric:tabular-nums}
+.bien{color:var(--bien)}.mal{color:var(--mal)}
+.btn{min-height:48px;padding:12px 20px;border-radius:12px;background:var(--capa2);font-weight:600;text-align:center}
+.btn.ppal{background:var(--marca);color:var(--sobre)}.btn.peligro{color:var(--mal)}.btn.ancho{width:100%}.btn:disabled{opacity:.5}
+.btn.corto{min-height:44px;padding:8px 14px;font-size:15px;flex:none;white-space:nowrap}.aviso .btn{background:var(--texto);color:var(--fondo)}
+.icono{width:48px;height:48px;display:grid;place-items:center;border-radius:12px;flex:none}.icono svg{width:24px;height:24px}
+svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.fichas{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 16px;padding:2px 16px}.fichas::-webkit-scrollbar{display:none}
+.ficha{min-height:44px;padding:0 16px;border-radius:22px;background:var(--capa);white-space:nowrap;flex:none}
+.ficha[aria-pressed=true]{background:var(--texto);color:var(--fondo);font-weight:600}
+.dia{width:56px;height:64px;padding:0;border-radius:14px;text-align:center;line-height:1.25}.dia b{display:block;font-size:20px}.dia span{font-size:13px}
+.lista{border-radius:16px;background:var(--capa);overflow:hidden}
+.fila{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:12px 16px}.fila+.fila{border-top:1px solid var(--linea)}
+.fila .med{flex:1;min-width:0}.fila b{font-weight:600}.hora{font-size:17px;font-weight:600;width:50px;flex:none}
+.fila.no .hora,.fila.no b{color:var(--suave);font-weight:400}
+.grupo{margin:24px 0 8px}
+.prox{padding:18px 18px 20px;border-radius:18px;background:var(--marca);color:var(--sobre);margin-bottom:16px}.prox .cuenta{font-size:34px;font-weight:700;line-height:1.15;letter-spacing:-.02em}
+.aviso{padding:14px 16px;border-radius:14px;background:var(--capa2);margin-bottom:16px;display:flex;gap:12px;align-items:center;justify-content:space-between}
+.regla{padding:16px;border-radius:16px;background:var(--capa);margin-bottom:12px}.regla .cab{display:flex;gap:12px;align-items:center}.regla .cab>div{flex:1;min-width:0}
+.acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.inter{width:52px;height:32px;border-radius:16px;background:var(--linea);position:relative;flex:none;transition:background .15s}.inter::before{content:"";position:absolute;inset:-8px 0}.inter::after{content:"";position:absolute;width:24px;height:24px;border-radius:50%;background:var(--texto);left:4px;top:4px;transition:transform .15s}
+.inter[aria-checked=true]{background:var(--bien)}.inter[aria-checked=true]::after{transform:translateX(20px);background:var(--fondo)}
+.vacio{padding:40px 20px;text-align:center}.vacio p{margin:6px 0 18px}
+nav{position:fixed;inset:auto 0 0;background:var(--capa);border-top:1px solid var(--linea);display:flex;justify-content:center}
+nav button{flex:1;max-width:160px;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:13px;color:var(--suave)}nav svg{width:24px;height:24px}
+nav button[aria-current=page]{color:var(--marca);font-weight:600}
+dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:640px;max-height:90vh;border-radius:22px 22px 0 0;background:var(--capa);color:inherit;overflow:auto}dialog::backdrop{background:rgba(4,10,18,.66)}
+.hoja{padding:22px 18px 24px;display:grid;gap:14px}.hoja h2{font-size:21px}
+label.campo{display:grid;gap:6px;font-size:14px;color:var(--suave)}
+input:not([type=checkbox]),select{width:100%;min-height:50px;padding:10px 14px;border-radius:12px;border:1px solid var(--linea);background:var(--fondo);font-size:17px;color:var(--texto)}
+.opc{display:flex;align-items:center;gap:12px;min-height:48px;font-size:17px}.opc input{width:22px;height:22px;accent-color:var(--marca)}
+.pasos{font-size:13px;line-height:1.6;color:var(--suave);padding:0 16px 14px}
+.barra{height:6px;border-radius:3px;background:var(--linea);overflow:hidden}.barra i{display:block;height:100%;width:0;background:var(--marca)}
+#tostada{position:fixed;left:16px;right:16px;bottom:80px;max-width:560px;margin:auto;padding:14px 16px;border-radius:12px;background:var(--texto);color:var(--fondo);z-index:9}
+.carga{display:flex;gap:12px;align-items:center;justify-content:center;padding:44px 16px;color:var(--suave)}.carga::before{content:"";width:20px;height:20px;border-radius:50%;border:3px solid var(--linea);border-top-color:var(--marca);animation:g 1s linear infinite}@keyframes g{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}.carga::before{animation-duration:3s}}
+</style>
+</head>
+<body>
+<main id="m"></main>
+<nav id="nav" aria-label="Secciones"></nav>
+<dialog id="hoja" aria-labelledby="hT"></dialog>
+<div id="tostada" role="status" aria-live="polite" hidden></div>
+<script>
+'use strict';
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'], DC = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'], MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const TZ = 'Europe/Madrid', iso = t => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(t), hhmm = t => new Intl.DateTimeFormat('es-ES', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(t);
+const suma = (f, n) => new Date(Date.parse(f + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10), dow = f => new Date(f + 'T12:00:00Z').getUTCDay();
+const corta = f => `${DC[dow(f)]} ${+f.slice(8)} ${MES[+f.slice(5, 7) - 1]}`;
+const larga = f => { const h = iso(Date.now()); return f === h ? 'Hoy' : f === suma(h, 1) ? 'Mañana' : (x => x[0].toUpperCase() + x.slice(1))(`${DIAS[dow(f)]} ${+f.slice(8)} ${MES[+f.slice(5, 7) - 1]}`); };
+const titulo = s => { const t = String(s || '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+const plano = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+const I = { clases: '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>', mias: '<path d="M12 3a9 9 0 1 0 9 9"/><path d="m8 11.5 3.5 3.5L21 5"/>', auto: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>', ajustes: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', otra: '<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>' };
+const ico = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+
+// ===== Puente con la app. Sin ella (en un navegador) se usan datos inventados, para ver el diseño =====
+const A = window.AndroidApp || demo(); let nPide = 0; const espera = {};
+window.__resp = (n, r) => { const f = espera[n]; delete espera[n]; if (f) f(r); };
+const pide = (socio, op, d = {}) => new Promise((ok, mal) => { const n = ++nPide; espera[n] = r => r.error ? mal(new Error(r.error)) : ok(r); A.pide(n, socio, op, JSON.stringify(d)); });
+const haz = (k, ...a) => { const r = JSON.parse(A[k](...a)); if (r.error) throw new Error(r.error); return r.ok; };
+
+let E = null, vista = 'clases', socio = '', fecha = '', filtro = '', clases = {}, mias = {}, yaMias = 0;
+const lee = () => { E = haz('estado'); if (!E.socios.some(s => s.id === socio)) socio = (E.socios[0] || {}).id || ''; if (!fecha || fecha < iso(Date.now())) fecha = iso(Date.now()); };
+const nombre = id => (E.socios.find(s => s.id === id) || {}).nombre || '';
+const nombres = l => l.map(nombre).filter(Boolean).join(' y ');
+let tT; function di(t) { const e = $('#tostada'); e.textContent = t; e.hidden = false; clearTimeout(tT); tT = setTimeout(() => { e.hidden = true; }, 5000); }
+const prueba = f => { try { return f(); } catch (e) { di(e.message); return null; } };
+
+// ===== Hoja inferior =====
+const H = $('#hoja');
+function abre(html) { H.innerHTML = `<div class="hoja">${html}</div>`; if (!H.open) H.showModal(); H.scrollTop = 0; $$('[data-x]', H).forEach(b => b.onclick = cierra); return H; }
+const cierra = () => { if (H.open) H.close(); };
+H.addEventListener('click', e => { if (e.target === H) cierra(); });
+window.__atras = () => { if (H.open) { cierra(); return true; } if (vista !== 'clases') { ve('clases'); return true; } return false; };
+const pregunta = (t, p, si, clase = 'peligro') => new Promise(ok => { abre(`<h2 id="hT">${esc(t)}</h2><p class="suave">${esc(p)}</p><button class="btn ancho ${clase}" id="si">${esc(si)}</button><button class="btn ancho" data-x>Volver</button>`); let v = false; $('#si').onclick = () => { v = true; cierra(); }; H.addEventListener('close', () => ok(v), { once: true }); });
+
+// ===== Navegación =====
+const SEC = [['clases', 'Clases'], ['mias', 'Mis reservas'], ['auto', 'Automáticas'], ['ajustes', 'Ajustes']];
+function ve(v) { vista = v; scrollTo(0, 0); pinta(); }
+function pinta() {
+  $('#nav').hidden = !E.socios.length;
+  $('#nav').innerHTML = SEC.map(([k, t]) => `<button data-v="${k}" ${k === vista ? 'aria-current="page"' : ''}>${ico(k)}${t}</button>`).join('');
+  $$('#nav button').forEach(b => b.onclick = () => ve(b.dataset.v));
+  if (!E.socios.length) return bienvenida();
+  ({ clases: vClases, mias: vMias, auto: vAuto, ajustes: vAjustes })[vista]();
+}
+function bienvenida() {
+  $('#m').innerHTML = `<div class="vacio" style="padding-top:18vh"><h1>Tus clases, reservadas a la hora exacta</h1><p class="suave">Entra con tu usuario de la web del gimnasio. La contraseña se guarda cifrada en este móvil y solo se envía a esa web.</p><button class="btn ppal ancho" id="n">Añadir socio</button></div>`;
+  $('#n').onclick = () => fSocio();
+}
+const falta = () => { const p = E.permisos; return !p.avisos || !p.alarma || !p.bateria; };
+const avisoPermisos = () => falta() ? `<div class="aviso"><span>Faltan permisos para que la reserva salga sola con el móvil bloqueado.</span><button class="btn corto" data-perm>Revisar</button></div>` : '';
+const ataPermisos = () => $$('[data-perm]').forEach(b => b.onclick = fPermisos);
+
+// ===== Clases =====
+const apertura = f => { const d = suma(f, -E.ajustes.dias); return { d, abierta: d < iso(Date.now()) || d === iso(Date.now()) && hhmm(Date.now()) >= E.ajustes.hora }; };
+const reglaDe = (c, f) => E.reglas.find(r => r.activa && r.dia === dow(f) && r.inicio === c.inicio && plano(r.actividad) === plano(c.nombre));
+function vClases() {
+  const hoy = iso(Date.now()), k = socio + fecha, c = clases[k], n = E.ajustes.dias + 7;
+  $('#m').innerHTML = `<header><h1>Clases</h1><button class="icono" id="otra" aria-label="Actualizar las clases">${ico('otra')}</button></header>${avisoPermisos()}
+  ${E.socios.length > 1 ? `<div class="fichas" role="group" aria-label="Socio">${E.socios.map(s => `<button class="ficha" data-s="${s.id}" aria-pressed="${s.id === socio}">${esc(s.nombre)}</button>`).join('')}</div>` : ''}
+  <div class="fichas" id="dias" role="group" aria-label="Día">${Array.from({ length: n }, (_, i) => suma(hoy, i)).map(f => `<button class="ficha dia" data-f="${f}" aria-pressed="${f === fecha}" aria-label="${larga(f)}"><span>${DC[dow(f)]}</span><b class="num">${+f.slice(8)}</b></button>`).join('')}</div>
+  <div id="l"></div>`;
+  ataPermisos(); $('#otra').onclick = () => { clases = {}; vClases(); };
+  $$('[data-s]').forEach(b => b.onclick = () => { socio = b.dataset.s; vClases(); });
+  const dias = $('#dias'); $$('[data-f]').forEach(b => b.onclick = () => { fecha = b.dataset.f; const x = dias.scrollLeft; vClases(); $('#dias').scrollLeft = x; });
+  const sel = $('.dia[aria-pressed=true]'); if (sel) dias.scrollLeft = sel.offsetLeft - 100;
+  const l = $('#l');
+  if (!c) { l.innerHTML = '<div class="carga">Consultando la web del gimnasio…</div>'; carga(k, socio, fecha); return; }
+  if (c.error) { l.innerHTML = `<div class="vacio"><h2>No se han podido cargar</h2><p class="suave">${esc(c.error)}</p><button class="btn" id="r">Volver a probar</button></div>`; $('#r').onclick = () => { delete clases[k]; vClases(); }; return; }
+  if (c === 'ya') { l.innerHTML = '<div class="carga">Consultando la web del gimnasio…</div>'; return; }
+  const ap = apertura(fecha), min = fecha === hoy ? hhmm(Date.now()) : '', v = c.filter(x => x.inicio >= min);
+  l.innerHTML = `${ap.abierta ? '' : `<p class="suave" style="margin-bottom:10px">El plazo de este día se abre el ${corta(ap.d)} a las ${E.ajustes.hora}.</p>`}` + (v.length ? `<div class="lista">${v.map(x => {
+    const i = c.indexOf(x), r = reglaDe(x, fecha), llena = x.plazas && x.ocupadas >= x.plazas, e = x.reservada ? '<span class="bien peq">Reservada</span>' : r && !ap.abierta ? '<span class="peq" style="color:var(--marca)">Automática</span>' : llena ? '<span class="mal peq">Llena</span>' : x.plazas ? `<span class="suave peq num">${x.plazas - x.ocupadas} libres</span>` : '';
+    return `<button class="fila ${llena && !x.reservada ? 'no' : ''}" data-i="${i}"><span class="hora num">${x.inicio}</span><span class="med"><b>${esc(titulo(x.nombre))}</b><br><span class="suave peq">${esc([titulo(x.sala), x.fin && 'hasta las ' + x.fin].filter(Boolean).join(' · '))}</span></span>${e}</button>`; }).join('')}</div>` : `<div class="vacio"><h2>No hay clases</h2><p class="suave">${fecha === hoy ? 'Ya no quedan clases hoy. Mira otro día.' : 'La web no muestra ninguna este día.'}</p></div>`);
+  $$('[data-i]', l).forEach(b => b.onclick = () => hClase(c[+b.dataset.i], fecha));
+}
+async function carga(k, s, f) {
+  clases[k] = 'ya';
+  try { clases[k] = (await pide(s, 'clases', { fecha: f })).clases; } catch (e) { clases[k] = { error: e.message }; }
+  if (vista === 'clases' && k === socio + fecha) vClases();
+}
+const casillas = (sel) => E.socios.length > 1 ? `<div role="group" aria-label="Para quién">${E.socios.map(s => `<label class="opc"><input type="checkbox" name="para" value="${s.id}" ${sel.includes(s.id) ? 'checked' : ''}>${esc(s.nombre)}</label>`).join('')}</div>` : '';
+const marcados = () => E.socios.length > 1 ? $$('[name=para]:checked', H).map(x => x.value) : [E.socios[0].id];
+function hClase(c, f) {
+  const ap = apertura(f), r = reglaDe(c, f), llena = c.plazas && c.ocupadas >= c.plazas;
+  abre(`<div><h2 id="hT">${esc(titulo(c.nombre))}</h2><p class="suave">${larga(f)}, de ${c.inicio} a ${c.fin}${c.sala ? ' · ' + esc(titulo(c.sala)) : ''}</p></div>${c.plazas ? `<p>${c.ocupadas} de ${c.plazas} plazas ocupadas</p>` : ''}
+  ${casillas(r ? r.socios : [socio])}
+  ${c.reservada ? `<p class="bien">Reservada para ${esc(nombre(socio))}.</p>` : ''}
+  ${ap.abierta ? `<button class="btn ppal ancho" id="ya" ${llena ? 'disabled' : ''}>${llena ? 'Clase llena' : 'Reservar ahora'}</button>` : r ? '' : `<button class="btn ppal ancho" id="una">Reservar el ${corta(ap.d)} a las ${E.ajustes.hora}</button>`}
+  ${r ? `<button class="btn ancho" id="ver">Ver la reserva automática</button>` : `<button class="btn ancho" id="sem">Reservar cada ${DIAS[dow(f)]}</button>`}<button class="btn ancho" data-x>Cerrar</button><p id="hM" class="peq" role="status" hidden></p>`);
+  const regla = semanal => { const q = marcados(); if (!q.length) return di('Elige para quién es.'); if (prueba(() => haz('guardaRegla', JSON.stringify({ actividad: c.nombre, dia: dow(f), inicio: c.inicio, socios: q, semanal, activa: true }))) === null) return; lee(); cierra(); ve('auto'); di('Reserva automática guardada.'); };
+  if ($('#una')) $('#una').onclick = () => regla(false); if ($('#sem')) $('#sem').onclick = () => regla(true); if ($('#ver')) $('#ver').onclick = () => { cierra(); ve('auto'); };
+  if ($('#ya')) $('#ya').onclick = async () => {
+    const q = marcados(); if (!q.length) return di('Elige para quién es.');
+    const b = $('#ya'), m = $('#hM'); b.disabled = true; b.textContent = 'Reservando…';
+    const res = await Promise.all(q.map(s => pide(s, 'reservar', { fecha: f, actividad: c.nombre, inicio: c.inicio }).then(r => [s, r.bien, r.frase], e => [s, false, e.message])));
+    clases = {}; mias = {}; yaMias = 0; lee(); const t = res.map(([s, , x]) => `${nombre(s)}: ${x}`).join('. '), ok = res.every(x => x[1]);
+    if (H.open && m.isConnected) { if (ok) cierra(); else { m.hidden = false; m.className = 'mal'; m.textContent = t; b.disabled = false; b.textContent = 'Volver a probar'; } }
+    di(t); pinta();
+  };
+}
+
+// ===== Mis reservas =====
+function vMias() {
+  $('#m').innerHTML = `<header><h1>Mis reservas</h1><button class="icono" id="otra" aria-label="Actualizar las reservas">${ico('otra')}</button></header><div id="l"></div>`;
+  $('#otra').onclick = () => { mias = {}; yaMias = 0; vMias(); };
+  if (Date.now() - yaMias > 6e4) { yaMias = Date.now(); E.socios.forEach(s => { delete mias[s.id]; pide(s.id, 'reservas').then(r => { mias[s.id] = r.reservas; }, e => { mias[s.id] = { error: e.message }; }).then(() => { if (vista === 'mias') vMias(); }); }); }
+  const falla = E.socios.filter(s => mias[s.id] && mias[s.id].error), pend = E.socios.some(s => !mias[s.id]);
+  const todas = E.socios.flatMap(s => Array.isArray(mias[s.id]) ? mias[s.id].map(r => ({ ...r, s: s.id })) : []).sort((a, b) => (a.fecha + a.inicio).localeCompare(b.fecha + b.inicio));
+  let d = ''; const f = todas.map((r, i) => { const g = r.fecha !== d ? (d = r.fecha, `${i ? '</div>' : ''}<h2 class="grupo">${r.fecha ? larga(r.fecha) : 'Sin fecha'}</h2><div class="lista">`) : ''; return g + `<div class="fila"><span class="hora num">${r.inicio}</span><span class="med"><b>${esc(titulo(r.actividad))}</b><br><span class="suave peq">${esc([E.socios.length > 1 && nombre(r.s), titulo(r.sala)].filter(Boolean).join(' · '))}</span></span><button class="btn corto peligro" data-a="${i}" aria-label="Anular ${esc(titulo(r.actividad))} de ${esc(nombre(r.s))}">Anular</button></div>`; }).join('') + (todas.length ? '</div>' : '');
+  $('#l').innerHTML = falla.map(s => `<div class="aviso"><span><b>${esc(s.nombre)}:</b> ${esc(mias[s.id].error)}</span></div>`).join('') + f + (pend ? '<div class="carga">Consultando la web del gimnasio…</div>' : !todas.length && !falla.length ? '<div class="vacio"><h2>No tienes reservas</h2><p class="suave">Elige una clase y resérvala.</p><button class="btn ppal" id="ir">Ver clases</button></div>' : '');
+  if ($('#ir')) $('#ir').onclick = () => ve('clases');
+  $$('[data-a]').forEach(b => b.onclick = async () => {
+    const r = todas[+b.dataset.a], t = `${titulo(r.actividad)} ${corta(r.fecha)} ${r.inicio}`;
+    if (!await pregunta('¿Anular esta reserva?', `${t}, ${nombre(r.s)}. La plaza quedará libre para otra persona.`, 'Anular la reserva')) return;
+    b.disabled = true; b.textContent = 'Anulando…';
+    try { mias[r.s] = (await pide(r.s, 'anular', { id: r.id, titulo: t })).reservas; clases = {}; di('Reserva anulada.'); } catch (e) { di(e.message); }
+    lee(); if (vista === 'mias') vMias();
+  });
+}
+
+// ===== Automáticas =====
+const quedan = ms => { const s = Math.max(0, Math.round(ms / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
+function vAuto() {
+  const act = E.reglas.filter(r => r.activa && r.prox).sort((a, b) => a.prox - b.prox), p = act[0], ju = p ? act.filter(r => r.prox === p.prox) : [], si = E.simulacro;
+  $('#m').innerHTML = `<header><h1>Reservas automáticas</h1></header>${avisoPermisos()}
+  ${si ? `<div class="prox"><p>Simulacro en marcha</p><p class="cuenta num" data-c="${si.T}"></p><p>Bloquea el móvil y déjalo. Te llegará un aviso con el resultado.</p></div>` : p ? `<div class="prox"><p>Próxima reserva en</p><p class="cuenta num" data-c="${p.prox}"></p><p>${ju.map(r => `${esc(titulo(r.actividad))} de las ${r.inicio}`).join(', ')} · ${larga(iso(p.prox)).toLowerCase()} a las ${hhmm(p.prox)}</p></div>` : ''}
+  ${E.reglas.map(r => `<section class="regla"><div class="cab"><div><h2>${esc(titulo(r.actividad))}</h2><p class="suave">${r.semanal ? 'Cada ' + DIAS[r.dia] : 'Una vez, ' + (r.fecha ? larga(r.fecha).toLowerCase() : DIAS[r.dia])} a las ${r.inicio} · ${esc(nombres(r.socios))}</p></div><button class="inter" role="switch" aria-checked="${!!r.activa}" aria-label="Reservar ${esc(titulo(r.actividad))} automáticamente" data-on="${r.id}"></button></div>
+  ${r.ultimo ? `<p class="peq ${r.ultimo.estado}" style="margin-top:8px">${corta(iso(r.ultimo.t))}: ${esc(r.ultimo.texto)}</p>` : ''}<div class="acc"><button class="btn corto" data-sim="${r.id}">Simulacro</button><button class="btn corto" data-ed="${r.id}">Cambiar</button></div></section>`).join('')}
+  ${E.reglas.length ? '' : '<div class="vacio"><h2>Aún no hay ninguna</h2><p class="suave">Elige una clase y pulsa «Reservar cada semana». El móvil la reservará en cuanto se abra el plazo.</p><button class="btn ppal" id="ir">Elegir una clase</button></div>'}`;
+  ataPermisos(); cuenta(); if ($('#ir')) $('#ir').onclick = () => ve('clases');
+  $$('[data-on]').forEach(b => b.onclick = () => { const r = E.reglas.find(x => x.id === b.dataset.on); prueba(() => haz('guardaRegla', JSON.stringify({ ...r, activa: !r.activa }))); lee(); vAuto(); });
+  $$('[data-sim]').forEach(b => b.onclick = async () => { if (!await pregunta('Hacer un simulacro', 'Dentro de dos minutos la app hará todo el recorrido como el día de verdad, pero se parará antes de pulsar «Reservar». Bloquea el móvil para probarlo en serio.', 'Empezar', 'ppal')) return; if (prueba(() => haz('simulacro', b.dataset.sim)) !== null) { lee(); vAuto(); scrollTo(0, 0); } });
+  $$('[data-ed]').forEach(b => b.onclick = () => fRegla(E.reglas.find(x => x.id === b.dataset.ed)));
+}
+function cuenta() { $$('[data-c]').forEach(e => { const q = +e.dataset.c - Date.now(); e.textContent = q > 0 ? quedan(q) : 'Reservando…'; }); }
+setInterval(cuenta, 1000);
+function fRegla(r) {
+  abre(`<div><h2 id="hT">${esc(titulo(r.actividad))}</h2><p class="suave">${DIAS[r.dia]} a las ${r.inicio}</p></div>${casillas(r.socios)}
+  <label class="campo">Cuándo<select id="se"><option value="1">Cada semana</option><option value="" ${r.semanal ? '' : 'selected'}>Solo la próxima vez</option></select></label>
+  <button class="btn ppal ancho" id="g">Guardar</button><button class="btn ancho peligro" id="b">Eliminar</button><button class="btn ancho" data-x>Cerrar</button>`);
+  $('#g').onclick = () => { if (prueba(() => haz('guardaRegla', JSON.stringify({ ...r, socios: marcados(), semanal: !!$('#se').value }))) === null) return; lee(); cierra(); vAuto(); di('Cambios guardados.'); };
+  $('#b').onclick = async () => { cierra(); if (!await pregunta('¿Eliminar esta reserva automática?', 'Las reservas que ya estén hechas no se tocan.', 'Eliminar')) return; prueba(() => haz('borraRegla', r.id)); lee(); vAuto(); };
+}
+
+// ===== Ajustes =====
+function vAjustes() {
+  const p = E.permisos, h = E.historial;
+  $('#m').innerHTML = `<header><h1>Ajustes</h1></header>
+  <h2 class="grupo" style="margin-top:0">Socios</h2><div class="lista">${E.socios.map(s => `<button class="fila" data-so="${s.id}"><span class="med"><b>${esc(s.nombre)}</b><br><span class="peq ${s.fallo ? 'mal' : 'suave'}">${s.fallo ? 'La web no acepta su contraseña' : esc(s.usuario)}</span></span></button>`).join('')}${E.socios.length < E.max ? '<button class="fila" id="mas" style="color:var(--marca)"><b>Añadir socio</b></button>' : ''}</div>
+  <h2 class="grupo">Reserva automática</h2><div class="lista"><button class="fila" id="perm"><span class="med"><b>Permisos</b><br><span class="peq ${falta() ? 'mal' : 'suave'}">${falta() ? 'Falta alguno' : 'Todo listo'}</span></span></button><button class="fila" id="ap"><span class="med"><b>Apertura del plazo</b><br><span class="suave peq">${E.ajustes.dias} días antes, a las ${E.ajustes.hora}</span></span></button></div>
+  <h2 class="grupo">Historial</h2>${h.length ? `<div class="lista">${h.slice(0, 40).map((x, i) => `<details class="fila" style="display:block"><summary><b>${esc(titulo(x.titulo))}</b><br><span class="peq ${x.estado === 'info' ? 'suave' : x.estado}">${esc(x.texto)}</span><br><span class="suave peq num">${corta(iso(x.t))}, ${hhmm(x.t)}</span></summary>${x.detalle.length ? `<div class="pasos num" style="padding:10px 0 0">${x.detalle.map(esc).join('<br>')}</div>` : ''}</details>`).join('')}</div>` : '<p class="suave">Aquí verás qué pasó en cada reserva.</p>'}
+  <h2 class="grupo">Versión</h2><div class="lista"><div class="fila"><span class="med"><b class="num">${esc(VER.name || '')}</b><br><span class="suave peq">${esc(VER.serial || 'Copia de pruebas')}</span></span><button class="btn corto" id="act">Buscar actualización</button></div></div>`;
+  $$('[data-so]').forEach(b => b.onclick = () => fSocio(E.socios.find(s => s.id === b.dataset.so))); if ($('#mas')) $('#mas').onclick = () => fSocio();
+  $('#perm').onclick = fPermisos; $('#ap').onclick = fApertura;
+  $('#act').onclick = async () => { di('Buscando…'); const r = await busca(true); if (r !== 'nueva') di(r === 'aldia' ? 'Ya tienes la última versión.' : r === 'reserva' ? 'Hay una reserva a punto de salir. Actualiza después.' : r === 'sin' ? 'Esta copia no tiene dónde buscar versiones.' : 'No se ha podido comprobar. Revisa la conexión.'); };
+}
+function fSocio(s) {
+  abre(`<h2 id="hT">${s ? 'Cambiar socio' : 'Añadir socio'}</h2><form id="f" class="hoja" style="padding:0" autocomplete="off"><label class="campo">Nombre<input id="no" value="${esc(s && s.nombre)}" required maxlength="30"></label><label class="campo">Usuario de la web del gimnasio<input id="us" value="${esc(s && s.usuario)}" required autocapitalize="none" spellcheck="false"></label><label class="campo">Contraseña${s ? ' (déjala vacía para no cambiarla)' : ''}<input id="cl" type="password" ${s ? '' : 'required'}></label>
+  <button class="btn ppal ancho" id="g">Guardar y probar</button></form><p id="hM" role="status" hidden></p>${s ? '<button class="btn ancho peligro" id="b">Quitar de este móvil</button>' : ''}<button class="btn ancho" data-x>Cerrar</button>`);
+  $('#f').onsubmit = async e => { e.preventDefault(); const g = $('#g'), m = $('#hM'), primero = !E.socios.length; m.hidden = true;
+    const id = prueba(() => haz('guardaSocio', JSON.stringify({ id: s && s.id, nombre: $('#no').value, usuario: $('#us').value, clave: $('#cl').value }))); if (id === null) return;
+    g.disabled = true; g.textContent = 'Entrando en la web…'; clases = {}; mias = {}; yaMias = 0; lee(); s = E.socios.find(x => x.id === id);
+    try { await pide(id, 'probar'); lee(); if (g.isConnected) cierra(); pinta(); di('Conexión correcta.'); if (primero && falta()) fPermisos(); }
+    catch (x) { lee(); pinta(); if (g.isConnected) { m.hidden = false; m.className = 'mal'; m.textContent = x.message; g.disabled = false; g.textContent = 'Guardar y probar'; } else di(x.message); } };
+  if ($('#b')) $('#b').onclick = async () => { const q = s; cierra(); if (!await pregunta(`¿Quitar a ${q.nombre}?`, 'Se borran su contraseña y sus reservas automáticas de este móvil. Las clases ya reservadas siguen en la web.', 'Quitar')) return; prueba(() => haz('borraSocio', q.id)); clases = {}; mias = {}; yaMias = 0; lee(); pinta(); };
+}
+function fPermisos() {
+  const p = E.permisos, f = (k, t, x) => `<div class="fila" style="padding:12px 0"><span class="med"><b>${t}</b><br><span class="suave peq">${x}</span></span>${p[k] ? '<span class="bien peq">Listo</span>' : `<button class="btn corto ppal" data-p="${k}">Permitir</button>`}</div>`;
+  abre(`<div><h2 id="hT">Permisos</h2><p class="suave">Con los tres, la reserva sale sola aunque el móvil esté bloqueado.</p></div><div>${f('avisos', 'Notificaciones', 'Para decirte si se ha reservado.')}${f('alarma', 'Alarmas exactas', 'Para despertarse justo antes de la apertura.')}${f('bateria', 'Batería sin restricciones', 'Para que Android no cierre la app a mitad.')}</div><p class="suave peq">En Xiaomi, Oppo o Huawei activa además «Inicio automático» en los ajustes de la app.</p><button class="btn ancho" data-x>Cerrar</button>`);
+  H.dataset.perm = 1; H.addEventListener('close', () => { delete H.dataset.perm; }, { once: true });
+  $$('[data-p]').forEach(b => b.onclick = () => A.permiso(b.dataset.p));
+}
+function fApertura() {
+  abre(`<div><h2 id="hT">Apertura del plazo</h2><p class="suave">Cuándo deja reservar la web. Cámbialo solo si el gimnasio lo cambia.</p></div><label class="campo">Hora<input type="time" id="ho" value="${E.ajustes.hora}"></label><label class="campo">Días de antelación<input type="number" id="di" min="0" max="30" value="${E.ajustes.dias}"></label><button class="btn ppal ancho" id="g">Guardar</button><button class="btn ancho" data-x>Cerrar</button>`);
+  $('#g').onclick = () => { if (prueba(() => haz('ajustes', $('#ho').value, +$('#di').value)) === null) return; lee(); cierra(); pinta(); di('Cambios guardados.'); };
+}
+
+// ===== Actualizaciones desde GitHub =====
+const VER = (() => { const v = $('meta[name=app-version]'); return { name: v.content, serial: v.dataset.serial, code: +v.dataset.code || 0, repo: v.dataset.repo || '' }; })();
+let rel = null, bajando = false;
+// Nada de actualizar justo cuando va a salir una reserva: instalar cierra la app
+const ocupada = () => { const t = Date.now(); return [...E.reglas.filter(r => r.activa).map(r => r.prox || 0), E.simulacro ? E.simulacro.T : 0].some(p => p && t > p - 3e5 && t < p + 12e4) || E.reglas.some(r => r.enCurso); };
+async function busca(fuerza) {
+  if (bajando) return 'bajando'; if (!VER.code || !/^[\w.-]+\/[\w.-]+$/.test(VER.repo)) return 'sin';
+  let u = 0; try { u = +localStorage.getItem('upd') || 0; } catch (e) { } if (!fuerza && Date.now() - u < 18e5) return; lee(); if (ocupada()) return 'reserva';
+  try {
+    const r = await fetch(`https://api.github.com/repos/${VER.repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }); if (!r.ok) return 'error';
+    const j = await r.json(), m = /^v?\d+\.\d+\.(\d+)$/.exec(String(j.tag_name || '')), code = m ? +m[1] : 0; if (!code) return 'error';
+    try { localStorage.setItem('upd', Date.now()); } catch (e) { } if (code <= VER.code) return 'aldia';
+    const apk = (j.assets || []).find(a => /\.apk$/i.test(a.name) && String(a.browser_download_url).startsWith(`https://github.com/${VER.repo}/releases/download/`)); if (!apk) return 'error';
+    if (H.open && !fuerza) return 'luego'; rel = { nombre: String(j.name || j.tag_name), notas: String(j.body || '').split('\n').filter(l => !/^Co-Authored-By/i.test(l)).join('\n').trim().slice(0, 600), url: apk.browser_download_url }; hVersion(); return 'nueva';
+  } catch (e) { return 'error'; }
+}
+function hVersion() {
+  abre(`<div><h2 id="hT">Hay una versión nueva</h2><p class="suave num">${esc(rel.nombre)}</p></div><p style="white-space:pre-line">${esc(rel.notas || 'Mejoras y correcciones.')}</p><div class="barra" id="uB" hidden><i></i></div><p class="suave peq" id="uM" role="status"></p><button class="btn ppal ancho" id="uG">Actualizar</button><button class="btn ancho" data-x>Ahora no</button>`);
+  $('#uG').onclick = () => { lee(); if (ocupada()) return di('Hay una reserva a punto de salir. Actualiza después.'); bajando = true; $('#uG').disabled = true; window.__updProgress(0, 'Descargando…'); A.update(rel.url); };
+}
+window.__updProgress = (pct, msg, fin) => { if (fin) bajando = false; if (!$('#uM')) { if (fin && msg) di(msg); return; } if (pct >= 0) { $('#uB').hidden = false; $('#uB i').style.width = pct + '%'; } if (msg) $('#uM').textContent = msg; if (fin) $('#uG').disabled = false; };
+
+// Android avisa cuando cambia algo fuera: un permiso, una reserva hecha
+window.__refresca = () => { const antes = E && E.historial[0] && E.historial[0].t; lee(); if (E.historial[0] && E.historial[0].t !== antes) { mias = {}; yaMias = 0; } if (H.dataset.perm) fPermisos(); if (!H.open || H.dataset.perm) pinta(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) busca(false); });
+
+function demo() {
+  const D = { socios: [{ id: 'a', nombre: 'Ana', usuario: '12345' }, { id: 'b', nombre: 'Bruno', usuario: '67890' }], ajustes: { hora: '09:15', dias: 7 }, max: 4, permisos: { avisos: true, alarma: true, bateria: false }, reglas: [], historial: [] };
+  if (location.hash === '#nuevo') D.socios = [];
+  const hoy = iso(Date.now()), man = Date.parse(suma(hoy, 1) + 'T08:15:00Z'), a = f => JSON.stringify({ ok: f === undefined ? true : f }), id = () => Math.random().toString(36).slice(2, 8);
+  D.reglas.push({ id: 'r1', actividad: 'FULL BODY', dia: dow(suma(hoy, 1)), inicio: '06:15', socios: ['a', 'b'], semanal: true, activa: true, prox: man, fecha: suma(hoy, 8), ultimo: { estado: 'bien', texto: 'Ana: reservada · Bruno: reservada', t: man - 7 * 864e5 } }, { id: 'r2', actividad: 'PILATES', dia: 5, inicio: '18:30', socios: ['a'], semanal: true, activa: false });
+  D.historial.push({ t: man - 7 * 864e5, estado: 'bien', titulo: 'FULL BODY · 29/12 06:15', texto: 'Ana: reservada · Bruno: reservada', detalle: ['Reloj del móvil corregido en −182 ms', '— Ana', 'T−74210 ms · abriendo la web', 'T+1 ms · reservada (salió en +0 ms, abrir 61 ms, «Reservar» pulsado)'] });
+  const C = [['FULL BODY', '06:15', '07:00', 'SALA 2', 20, 20], ['PILATES', '09:15', '10:00', 'SALA 3', 11, 18], ['AQUAGYM', '10:30', '11:15', 'PISCINA PETITA', 3, 25], ['CICLO INDOOR', '18:30', '19:15', 'SALA 4', 24, 30], ['HATHA IOGA', '23:30', '23:55', 'SALA 1', 8, 16]];
+  let R = [{ id: '1', fecha: suma(hoy, 1), inicio: '18:30', actividad: 'CICLO INDOOR', sala: 'SALA 4' }, { id: '2', fecha: suma(hoy, 3), inicio: '09:15', actividad: 'PILATES', sala: 'SALA 3' }];
+  return { estado: () => a(D), guardaSocio: j => { const s = JSON.parse(j); if (s.id) Object.assign(D.socios.find(x => x.id === s.id), s); else D.socios.push({ ...s, id: s.id = id() }); return a(s.id); }, borraSocio: i => { D.socios = D.socios.filter(s => s.id !== i); return a(); },
+    guardaRegla: j => { const r = JSON.parse(j), x = D.reglas.find(q => q.id === r.id); if (x) Object.assign(x, r); else D.reglas.push({ ...r, id: id(), prox: man }); return a(); }, borraRegla: i => { D.reglas = D.reglas.filter(r => r.id !== i); return a(); }, ajustes: (hora, dias) => { D.ajustes = { hora, dias }; return a(); }, simulacro: r => { D.simulacro = { regla: r, T: Date.now() + 12e4 }; return a(1); },
+    permiso: k => { D.permisos[k] = true; window.__refresca(); }, update() { }, pide: (n, s, op, d) => { d = JSON.parse(d); setTimeout(() => window.__resp(n, op === 'clases' ? { clases: C.map((c, i) => ({ id: i, nombre: c[0], inicio: c[1], fin: c[2], sala: c[3], ocupadas: c[4], plazas: c[5], reservada: R.some(r => r.fecha === d.fecha && r.inicio === c[1]) })) } : op === 'reservas' ? { reservas: s === 'a' ? R : [] } : op === 'anular' ? { reservas: R = R.filter(r => r.id !== d.id) } : op === 'reservar' ? { bien: true, frase: 'reservada' } : { ok: true }), 300); } };
+}
+lee(); pinta(); setTimeout(() => busca(true), 1500);
+</script>
+</body>
+</html>
