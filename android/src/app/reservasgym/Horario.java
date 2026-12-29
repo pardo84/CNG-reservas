@@ -27,12 +27,4 @@ final class Horario {
 
     /** Día de la clase que se abre en ese momento. */
     static String fecha(long apertura, int dias) { return Instant.ofEpochMilli(apertura).atZone(MADRID).toLocalDate().plusDays(dias).toString(); }
-
-    /** Próximo día, desde hoy, que cae en ese día de la semana (para el simulacro: su plazo ya está abierto). */
-    static String proxima(long ahora, int dia, LocalTime inicio) {
-        java.time.ZonedDateTime z = Instant.ofEpochMilli(ahora).atZone(MADRID); LocalDate d = z.toLocalDate();
-        if (d.getDayOfWeek().getValue() % 7 == dia && !z.toLocalTime().isBefore(inicio.minusMinutes(30))) d = d.plusDays(1);
-        while (d.getDayOfWeek().getValue() % 7 != dia) d = d.plusDays(1);
-        return d.toString();
-    }
 }

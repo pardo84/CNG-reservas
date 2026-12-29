@@ -28,6 +28,8 @@ final class Almacen {
     static JSONObject busca(JSONArray a, String id) { for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && id.equals(o.optString("id"))) return o; } return null; }
     static void quita(JSONArray a, String id) { for (int i = a.length() - 1; i >= 0; i--) if (id.equals(a.optJSONObject(i).optString("id"))) a.remove(i); }
     static String nuevoId() { return java.util.UUID.randomUUID().toString().substring(0, 8); }
+    /** La hora de esa auto-reserva; si no tiene una propia, la general. */
+    static LocalTime apertura(JSONObject d, JSONObject regla) { String h = regla.optString("hora"); return h.isEmpty() ? apertura(d) : LocalTime.parse(h); }
     static LocalTime apertura(JSONObject d) { return LocalTime.parse(d.optJSONObject("ajustes").optString("hora", "09:15")); }
     static int dias(JSONObject d) { return d.optJSONObject("ajustes").optInt("dias", 7); }
 

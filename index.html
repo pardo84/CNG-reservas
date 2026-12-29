@@ -100,7 +100,9 @@ function abre(html) { H.innerHTML = `<div class="hoja">${html}</div>`; if (!H.op
 const cierra = () => { if (H.open) H.close(); };
 H.addEventListener('click', e => { if (e.target === H) cierra(); });
 window.__atras = () => { if (H.open) { cierra(); return true; } if (vista !== 'clases') { ve('clases'); return true; } return false; };
-const pregunta = (t, p, si, clase = 'peligro') => new Promise(ok => { abre(`<h2 id="hT">${esc(t)}</h2><p class="suave">${esc(p)}</p><button class="btn ancho ${clase}" id="si">${esc(si)}</button><button class="btn ancho" data-x>Volver</button>`); let v = false; $('#si').onclick = () => { v = true; cierra(); }; H.addEventListener('close', () => ok(v), { once: true }); });
+// El navegador avisa del cierre con retraso: si para entonces ya hay otra hoja abierta, ese aviso era de la anterior
+const alCerrar = f => { const c = () => { if (H.open) return; H.removeEventListener('close', c); f(); }; H.addEventListener('close', c); };
+const pregunta = (t, p, si, clase = 'peligro') => new Promise(ok => { abre(`<h2 id="hT">${esc(t)}</h2><p class="suave">${esc(p)}</p><button class="btn ancho ${clase}" id="si">${esc(si)}</button><button class="btn ancho" data-x>Volver</button>`); let v = false; $('#si').onclick = () => { v = true; cierra(); }; alCerrar(() => ok(v)); });
 
 // ===== Navegación =====
 const SEC = [['clases', 'Clases'], ['mias', 'Mis reservas'], ['auto', 'Automáticas'], ['ajustes', 'Ajustes']];
@@ -161,10 +163,10 @@ function hClase(c, f) {
   abre(`<div><h2 id="hT">${esc(titulo(c.nombre))}</h2><p class="suave">${larga(f)}, de ${c.inicio} a ${c.fin}${c.sala ? ' · ' + esc(titulo(c.sala)) : ''}</p></div>${c.plazas ? `<p>${c.ocupadas} de ${c.plazas} plazas ocupadas</p>` : ''}
   ${casillas(r ? r.socios : [socio])}
   ${suya ? `<p class="bien">Reservada para ${esc(nombre(socio))}.</p>` : ''}
-  ${ap.abierta ? `<button class="btn ppal ancho" id="ya" ${llena ? 'disabled' : ''}>${llena ? 'Clase llena' : 'Reservar ahora'}</button>` : r ? '' : `<button class="btn ppal ancho" id="una">Reservar el ${corta(ap.d)} a las ${E.ajustes.hora}</button>`}
-  ${r ? `<button class="btn ancho" id="ver">Ver la reserva automática</button>` : `<button class="btn ancho" id="sem">Reservar cada ${DIAS[dow(f)]}</button>`}<button class="btn ancho" data-x>Cerrar</button><p id="hM" class="peq" role="status" hidden></p>`);
-  const regla = semanal => { const q = marcados(); if (!q.length) return di('Elige para quién es.'); if (prueba(() => haz('guardaRegla', JSON.stringify({ actividad: c.nombre, dia: dow(f), inicio: c.inicio, socios: q, semanal, activa: true }))) === null) return; lee(); cierra(); ve('auto'); di('Reserva automática guardada.'); };
-  if ($('#una')) $('#una').onclick = () => regla(false); if ($('#sem')) $('#sem').onclick = () => regla(true); if ($('#ver')) $('#ver').onclick = () => { cierra(); ve('auto'); };
+  ${ap.abierta ? `<button class="btn ppal ancho" id="ya" ${llena ? 'disabled' : ''}>${llena ? 'Clase llena' : 'Reservar ahora'}</button>` : r ? '' : `${campoHora()}<button class="btn ppal ancho" id="una">Reservar el ${corta(ap.d)} a las <span id="hU">${E.ajustes.hora}</span></button>`}
+  ${r ? `<button class="btn ancho" id="ver">Ver la reserva automática</button>` : `${ap.abierta ? campoHora() : ''}<button class="btn ancho" id="sem">Reservar cada ${DIAS[dow(f)]}</button>`}<button class="btn ancho" data-x>Cerrar</button><p id="hM" class="peq" role="status" hidden></p>`);
+  const regla = semanal => { const q = marcados(); if (!q.length) return di('Elige para quién es.'); if (prueba(() => haz('guardaRegla', JSON.stringify({ actividad: c.nombre, dia: dow(f), inicio: c.inicio, socios: q, semanal, activa: true, hora: suHora() }))) === null) return; lee(); cierra(); ve('auto'); di('Reserva automática guardada.'); };
+  if ($('#una')) { $('#una').onclick = () => regla(false); $('#hr').oninput = () => { $('#hU').textContent = $('#hr').value || E.ajustes.hora; }; } if ($('#sem')) $('#sem').onclick = () => regla(true); if ($('#ver')) $('#ver').onclick = () => { cierra(); ve('auto'); };
   // Mientras se lee la hoja, el calendario de verdad se va abriendo: así «Reservar» sale al momento
   const listo = () => { if ($('#ya') && !llena) marcados().forEach(s => { const so = E.socios.find(x => x.id === s); if (!so.fallo && !(s === socio && suya)) pide(s, 'prepara', { fecha: f }).catch(() => { }); }); };
   listo(); $$('[name=para]', H).forEach(x => x.onchange = () => { if (x.checked) pide(x.value, 'prepara', { fecha: f }).catch(() => { }); });
@@ -205,26 +207,33 @@ async function cargaMias(s) {
 
 // ===== Automáticas =====
 const quedan = ms => { const s = Math.max(0, Math.round(ms / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : m ? `${m} min ${s % 60} s` : `${s} s`; };
+const abreA = r => r && r.hora || E.ajustes.hora;
+// La hora de cada reserva: vacía si es la general, para que la siga si cambia
+const campoHora = r => `<label class="campo">Hora a la que se abre el plazo<input type="time" id="hr" value="${abreA(r)}"></label>`, suHora = () => { const v = $('#hr') ? $('#hr').value : ''; return v === E.ajustes.hora ? '' : v; };
+async function borraAuto(r) {
+  if (!await pregunta(`¿Eliminar ${titulo(r.actividad)}?`, 'Dejará de reservarse automáticamente. Las reservas que ya estén hechas no se tocan.', 'Eliminar')) return;
+  if (prueba(() => haz('borraRegla', r.id)) === null) return; lee(); vAuto(); di('Reserva automática eliminada.');
+}
 function vAuto() {
-  const act = E.reglas.filter(r => r.activa && r.prox).sort((a, b) => a.prox - b.prox), p = act[0], ju = p ? act.filter(r => r.prox === p.prox) : [], si = E.simulacro;
+  const act = E.reglas.filter(r => r.activa && r.prox).sort((a, b) => a.prox - b.prox), p = act[0], ju = p ? act.filter(r => r.prox === p.prox) : [];
   $('#m').innerHTML = `<header><h1>Reservas automáticas</h1></header>${avisoPermisos()}
-  ${si ? `<div class="prox"><p>Simulacro en marcha</p><p class="cuenta num" data-c="${si.T}"></p><p>Bloquea el móvil y déjalo. Te llegará un aviso con el resultado.</p></div>` : p ? `<div class="prox"><p>Próxima reserva en</p><p class="cuenta num" data-c="${p.prox}"></p><p>${ju.map(r => `${esc(titulo(r.actividad))} de las ${r.inicio}`).join(', ')} · ${larga(iso(p.prox)).toLowerCase()} a las ${hhmm(p.prox)}</p></div>` : ''}
-  ${E.reglas.map(r => `<section class="regla"><div class="cab"><div><h2>${esc(titulo(r.actividad))}</h2><p class="suave">${r.semanal ? 'Cada ' + DIAS[r.dia] : 'Una vez, ' + (r.fecha ? larga(r.fecha).toLowerCase() : DIAS[r.dia])} a las ${r.inicio} · ${esc(nombres(r.socios))}</p></div><button class="inter" role="switch" aria-checked="${!!r.activa}" aria-label="Reservar ${esc(titulo(r.actividad))} automáticamente" data-on="${r.id}"></button></div>
-  ${r.ultimo ? `<p class="peq ${r.ultimo.estado}" style="margin-top:8px">${corta(iso(r.ultimo.t))}: ${esc(r.ultimo.texto)}</p>` : ''}<div class="acc"><button class="btn corto" data-sim="${r.id}">Simulacro</button><button class="btn corto" data-ed="${r.id}">Cambiar</button></div></section>`).join('')}
+  ${p ? `<div class="prox"><p>Próxima reserva en</p><p class="cuenta num" data-c="${p.prox}"></p><p>${ju.map(r => `${esc(titulo(r.actividad))} de las ${r.inicio}`).join(', ')} · ${larga(iso(p.prox)).toLowerCase()} a las ${hhmm(p.prox)}</p></div>` : ''}
+  ${E.reglas.map(r => `<section class="regla"><div class="cab"><div><h2>${esc(titulo(r.actividad))}</h2><p class="suave">${r.semanal ? 'Cada ' + DIAS[r.dia] : 'Una vez, ' + (r.fecha ? larga(r.fecha).toLowerCase() : DIAS[r.dia])} a las ${r.inicio} · ${esc(nombres(r.socios))}</p><p class="suave peq">Se pide ${E.ajustes.dias ? E.ajustes.dias + ' días antes' : 'el mismo día'}, a las ${abreA(r)}</p></div><button class="inter" role="switch" aria-checked="${!!r.activa}" aria-label="Reservar ${esc(titulo(r.actividad))} automáticamente" data-on="${r.id}"></button></div>
+  ${r.ultimo ? `<p class="peq ${r.ultimo.estado}" style="margin-top:8px">${corta(iso(r.ultimo.t))}: ${esc(r.ultimo.texto)}</p>` : ''}<div class="acc"><button class="btn corto" data-ed="${r.id}">Cambiar</button><button class="btn corto peligro" data-bo="${r.id}">Eliminar</button></div></section>`).join('')}
   ${E.reglas.length ? '' : '<div class="vacio"><h2>Aún no hay ninguna</h2><p class="suave">Elige una clase y pulsa «Reservar cada semana». El móvil la reservará en cuanto se abra el plazo.</p><button class="btn ppal" id="ir">Elegir una clase</button></div>'}`;
   ataPermisos(); cuenta(); if ($('#ir')) $('#ir').onclick = () => ve('clases');
   $$('[data-on]').forEach(b => b.onclick = () => { const r = E.reglas.find(x => x.id === b.dataset.on); prueba(() => haz('guardaRegla', JSON.stringify({ ...r, activa: !r.activa }))); lee(); vAuto(); });
-  $$('[data-sim]').forEach(b => b.onclick = async () => { if (!await pregunta('Hacer un simulacro', 'Dentro de dos minutos la app hará todo el recorrido como el día de verdad, pero se parará antes de pulsar «Reservar». Bloquea el móvil para probarlo en serio.', 'Empezar', 'ppal')) return; if (prueba(() => haz('simulacro', b.dataset.sim)) !== null) { lee(); vAuto(); scrollTo(0, 0); } });
+  $$('[data-bo]').forEach(b => b.onclick = () => borraAuto(E.reglas.find(x => x.id === b.dataset.bo)));
   $$('[data-ed]').forEach(b => b.onclick = () => fRegla(E.reglas.find(x => x.id === b.dataset.ed)));
 }
 function cuenta() { $$('[data-c]').forEach(e => { const q = +e.dataset.c - Date.now(); e.textContent = q > 0 ? quedan(q) : 'Reservando…'; }); }
 setInterval(cuenta, 1000);
 function fRegla(r) {
   abre(`<div><h2 id="hT">${esc(titulo(r.actividad))}</h2><p class="suave">${DIAS[r.dia]} a las ${r.inicio}</p></div>${casillas(r.socios)}
-  <label class="campo">Cuándo<select id="se"><option value="1">Cada semana</option><option value="" ${r.semanal ? '' : 'selected'}>Solo la próxima vez</option></select></label>
+  <label class="campo">Cuándo<select id="se"><option value="1">Cada semana</option><option value="" ${r.semanal ? '' : 'selected'}>Solo la próxima vez</option></select></label>${campoHora(r)}
   <button class="btn ppal ancho" id="g">Guardar</button><button class="btn ancho peligro" id="b">Eliminar</button><button class="btn ancho" data-x>Cerrar</button>`);
-  $('#g').onclick = () => { if (prueba(() => haz('guardaRegla', JSON.stringify({ ...r, socios: marcados(), semanal: !!$('#se').value }))) === null) return; lee(); cierra(); vAuto(); di('Cambios guardados.'); };
-  $('#b').onclick = async () => { cierra(); if (!await pregunta('¿Eliminar esta reserva automática?', 'Las reservas que ya estén hechas no se tocan.', 'Eliminar')) return; prueba(() => haz('borraRegla', r.id)); lee(); vAuto(); };
+  $('#g').onclick = () => { if (prueba(() => haz('guardaRegla', JSON.stringify({ ...r, socios: marcados(), semanal: !!$('#se').value, hora: suHora() }))) === null) return; lee(); cierra(); vAuto(); di('Cambios guardados.'); };
+  $('#b').onclick = () => borraAuto(r);
 }
 
 // ===== Ajustes =====
@@ -252,11 +261,11 @@ function fSocio(s) {
 function fPermisos() {
   const p = E.permisos, f = (k, t, x) => `<div class="fila" style="padding:12px 0"><span class="med"><b>${t}</b><br><span class="suave peq">${x}</span></span>${p[k] ? '<span class="bien peq">Listo</span>' : `<button class="btn corto ppal" data-p="${k}">Permitir</button>`}</div>`;
   abre(`<div><h2 id="hT">Permisos</h2><p class="suave">Con los tres, la reserva sale sola aunque el móvil esté bloqueado.</p></div><div>${f('avisos', 'Notificaciones', 'Para decirte si se ha reservado.')}${f('alarma', 'Alarmas exactas', 'Para despertarse justo antes de la apertura.')}${f('bateria', 'Batería sin restricciones', 'Para que Android no cierre la app a mitad.')}</div><p class="suave peq">En Xiaomi, Oppo o Huawei activa además «Inicio automático» en los ajustes de la app.</p><button class="btn ancho" data-x>Cerrar</button>`);
-  H.dataset.perm = 1; H.addEventListener('close', () => { delete H.dataset.perm; }, { once: true });
+  if (!H.dataset.perm) alCerrar(() => { delete H.dataset.perm; }); H.dataset.perm = 1;
   $$('[data-p]').forEach(b => b.onclick = () => A.permiso(b.dataset.p));
 }
 function fApertura() {
-  abre(`<div><h2 id="hT">Apertura del plazo</h2><p class="suave">Cuándo deja reservar la web. Cámbialo solo si el gimnasio lo cambia.</p></div><label class="campo">Hora<input type="time" id="ho" value="${E.ajustes.hora}"></label><label class="campo">Días de antelación<input type="number" id="di" min="0" max="30" value="${E.ajustes.dias}"></label><button class="btn ppal ancho" id="g">Guardar</button><button class="btn ancho" data-x>Cerrar</button>`);
+  abre(`<div><h2 id="hT">Apertura del plazo</h2><p class="suave">Cuándo deja reservar la web. Vale para todas las reservas automáticas que no tengan otra hora puesta.</p></div><label class="campo">Hora<input type="time" id="ho" value="${E.ajustes.hora}"></label><label class="campo">Días de antelación<input type="number" id="di" min="0" max="30" value="${E.ajustes.dias}"></label><button class="btn ppal ancho" id="g">Guardar</button><button class="btn ancho" data-x>Cerrar</button>`);
   $('#g').onclick = () => { if (prueba(() => haz('ajustes', $('#ho').value, +$('#di').value)) === null) return; lee(); cierra(); pinta(); di('Cambios guardados.'); };
 }
 
@@ -264,7 +273,7 @@ function fApertura() {
 const VER = (() => { const v = $('meta[name=app-version]'); return { name: v.content, serial: v.dataset.serial, code: +v.dataset.code || 0, repo: v.dataset.repo || '' }; })();
 let rel = null, bajando = false;
 // Nada de actualizar justo cuando va a salir una reserva: instalar cierra la app
-const ocupada = () => { const t = Date.now(); return [...E.reglas.filter(r => r.activa).map(r => r.prox || 0), E.simulacro ? E.simulacro.T : 0].some(p => p && t > p - 3e5 && t < p + 12e4) || E.reglas.some(r => r.enCurso); };
+const ocupada = () => { const t = Date.now(); return E.reglas.filter(r => r.activa).map(r => r.prox || 0).some(p => p && t > p - 3e5 && t < p + 12e4) || E.reglas.some(r => r.enCurso); };
 async function busca(fuerza) {
   if (bajando) return 'bajando'; if (!VER.code || !/^[\w.-]+\/[\w.-]+$/.test(VER.repo)) return 'sin';
   let u = 0; try { u = +localStorage.getItem('upd') || 0; } catch (e) { } if (!fuerza && Date.now() - u < 18e5) return; lee(); if (ocupada()) return 'reserva';
@@ -295,7 +304,7 @@ function demo() {
   const C = [['FULL BODY', '06:15', '07:00', 'SALA 2', 20, 20], ['PILATES', '09:15', '10:00', 'SALA 3', 11, 18], ['AQUAGYM', '10:30', '11:15', 'PISCINA PETITA', 3, 25], ['CICLO INDOOR', '18:30', '19:15', 'SALA 4', 24, 30], ['HATHA IOGA', '23:30', '23:55', 'SALA 1', 8, 16]];
   let R = [{ id: '1', fecha: suma(hoy, 1), inicio: '18:30', actividad: 'CICLO INDOOR', sala: 'SALA 4' }, { id: '2', fecha: suma(hoy, 3), inicio: '09:15', actividad: 'PILATES', sala: 'SALA 3' }];
   return { estado: () => a(D), guardaSocio: j => { const s = JSON.parse(j); if (s.id) Object.assign(D.socios.find(x => x.id === s.id), s); else D.socios.push({ ...s, id: s.id = id() }); return a(s.id); }, borraSocio: i => { D.socios = D.socios.filter(s => s.id !== i); return a(); },
-    guardaRegla: j => { const r = JSON.parse(j), x = D.reglas.find(q => q.id === r.id); if (x) Object.assign(x, r); else D.reglas.push({ ...r, id: id(), prox: man }); return a(); }, borraRegla: i => { D.reglas = D.reglas.filter(r => r.id !== i); return a(); }, ajustes: (hora, dias) => { D.ajustes = { hora, dias }; return a(); }, simulacro: r => { D.simulacro = { regla: r, T: Date.now() + 12e4 }; return a(1); },
+    guardaRegla: j => { const r = JSON.parse(j), x = D.reglas.find(q => q.id === r.id); if (x) Object.assign(x, r); else D.reglas.push({ ...r, id: id(), prox: man }); return a(); }, borraRegla: i => { D.reglas = D.reglas.filter(r => r.id !== i); return a(); }, ajustes: (hora, dias) => { D.ajustes = { hora, dias }; return a(); },
     permiso: k => { D.permisos[k] = true; window.__refresca(); }, update() { }, pide: (n, s, op, d) => { d = JSON.parse(d); setTimeout(() => window.__resp(n, op === 'clases' ? { semana: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(n => suma(lunes(d.fecha), n)).map(f => [f, C.map((c, i) => ({ id: f + i, nombre: c[0], inicio: c[1], fin: c[2], sala: c[3], ocupadas: c[4], plazas: c[5], reservada: false }))])) } : op === 'reservas' ? { reservas: s === 'a' ? R : [] } : op === 'anular' ? { reservas: R = R.filter(r => r.id !== d.id) } : op === 'reservar' ? { bien: true, estado: 'reservada', frase: 'reservada' } : { ok: true }), 300); } };
 }
 lee(); pinta(); setTimeout(() => busca(true), 1500);

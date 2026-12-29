@@ -16,9 +16,6 @@ public class HorarioTest {
         es(Horario.siguiente(ms("2026-12-28T08:00"), 3, H, 2), ms("2026-12-28T09:15"));                 // si se abriera dos días antes
         es(Horario.siguiente(ms("2026-12-29T00:01"), 1, LocalTime.of(0, 0), 7), ms("2027-01-04T00:00"));
         es(Horario.siguiente(ms("2026-12-29T00:01"), 2, LocalTime.of(0, 0), 7), ms("2026-12-29T00:00"));
-        es(Horario.proxima(ms("2026-12-28T08:00"), 1, LocalTime.of(18, 0)), "2026-12-28");
-        es(Horario.proxima(ms("2026-12-28T17:45"), 1, LocalTime.of(18, 0)), "2027-01-04");
-        es(Horario.proxima(ms("2026-12-28T17:45"), 5, LocalTime.of(18, 0)), "2027-01-01");
         System.out.println("Horario: todo bien");
     }
 }

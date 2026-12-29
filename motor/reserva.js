@@ -165,7 +165,7 @@
       const t = texto(c);
       if (it.pulsado === t || it.clics >= 2) { if (ahora - it.t1 > it.esperaRespuesta) acaba('enviada'); return; }
       if (!it.fase) it.abre = ahora - it.t0;
-      it.boton = boton(si); if (it.arma) return espera(si); if (it.simulacro) return acaba('simulacro');
+      it.boton = boton(si); if (it.arma) return espera(si);
       it.fase = 1; it.pulsado = t; it.clics++; it.t1 = Date.now(); nota(it.t1); si.click(); return;
     }
     if (c && it.fase && HECHA.test(norma(c.innerText))) { deEsta(c); return acaba('reservada'); }
@@ -174,7 +174,7 @@
       const b = botones().find(x => !it.previos.has(x));
       if (b) {
         it.abre = ahora - it.t0;
-        it.boton = boton(b); if (it.arma) return espera(b); if (it.simulacro) return acaba('simulacro');
+        it.boton = boton(b); if (it.arma) return espera(b);
         it.fase = 1; it.clics++; it.t1 = Date.now(); nota(it.t1); b.click();
       } else if (ahora - it.t0 > it.esperaAbrir) acaba('sin_respuesta');
       return;
@@ -185,7 +185,7 @@
     if (ahora - it.t1 > it.esperaRespuesta || it.contestada && ahora - it.contestada > 1200) acaba('enviada');
   }
   // Ensayo antes de la hora: si la web ya enseña «Reservar», se deja a la vista sin pulsarlo y a la hora solo falta ese paso
-  function espera(b) { it.obs.disconnect(); it.listo = b; it.fin = { estado: 'armada', abre: it.abre, tarjeta: it.tarjeta, boton: it.boton }; }
+  function espera(b) { it.obs.disconnect(); it.listo = b; it.fin = { estado: 'armada', abre: it.abre, tarjeta: it.tarjeta, boton: it.boton, envios: envios() }; }
   function pulsa() {
     const b = it && it.listo; if (!b || !b.isConnected || !visible(b)) return { estado: 'desarmada' };
     const c = condiciones(); it.listo = null; it.arma = false; it.fin = null; it.fase = 1; it.clics = 1; it.pulsado = c && c.contains(b) ? texto(c) : null; mirando();
@@ -200,7 +200,7 @@
     if (reservada(c)) return { estado: 'ya_reservada', tarjeta: texto(c).slice(0, 160) };
     // La web le quita la acción a las clases que no se pueden reservar: pulsarla sería esperar para nada
     if (c.hasAttribute('onclick') && !c.getAttribute('onclick').trim()) { const p = texto(c).replace(TRAMO, ' ').match(/(\d+)\s*\/\s*(\d+)/); return { estado: p && +p[1] >= +p[2] ? 'llena' : 'no_reservable', tarjeta: texto(c).slice(0, 160) }; }
-    it = { q, simulacro: !!q.simulacro, arma: !!q.arma, esperaAbrir: q.esperaAbrir || 2500, esperaRespuesta: q.esperaRespuesta || 4000, tarjeta: texto(c).slice(0, 160), previos: new Set(botones()), fase: 0, clics: 0, pulsado: null, t0: 0, fin: null, obs: new MutationObserver(paso) };
+    it = { q, arma: !!q.arma, esperaAbrir: q.esperaAbrir || 2500, esperaRespuesta: q.esperaRespuesta || 4000, tarjeta: texto(c).slice(0, 160), previos: new Set(botones()), fase: 0, clics: 0, pulsado: null, t0: 0, fin: null, obs: new MutationObserver(paso) };
     mirando();
     it.t0 = Date.now();
     const a = q.directa && vale(q) && typeof window.jaxon_FerReservaClasse === 'function' && corta(c, q);

@@ -179,7 +179,7 @@ public class SesionGym extends Service {
     }
     private static boolean tiene(JSONArray a, String id) { for (int i = 0; i < a.length(); i++) if (id.equals(a.optJSONObject(i).optString("id"))) return true; return false; }
     private static String consulta(JSONObject d, JSONObject k) throws Exception {
-        return new JSONObject().put("fecha", k.getString("fecha")).put("actividad", k.getString("actividad")).put("inicio", k.getString("inicio")).put("simulacro", d.optBoolean("simulacro")).toString();
+        return new JSONObject().put("fecha", k.getString("fecha")).put("actividad", k.getString("actividad")).put("inicio", k.getString("inicio")).toString();
     }
 
     // ----- La hora de apertura -----
@@ -195,9 +195,9 @@ public class SesionGym extends Service {
 
     private final class Corredor {
         static final long VENTANA = 8000, REFRESCO = 1200, PAUSA = 60, PASO = 900;
-        final JSONObject d, k; final Ok fin; final long T; final String q, fecha; boolean directa; Pagina p = new Pagina(); Runnable despues; final JSONArray pasos = new JSONArray();
+        final JSONObject d, k; final Ok fin; final long T; final String q, fecha; boolean directa = true; Pagina p = new Pagina(); Runnable despues; final JSONArray pasos = new JSONArray();
         long refresco; int perdida; boolean lanzado;
-        Corredor(JSONObject d, JSONObject k, Ok fin) throws Exception { this.d = d; this.k = k; this.fin = fin; T = d.getLong("T"); fecha = k.getString("fecha"); q = consulta(d, k); directa = !d.optBoolean("simulacro"); }
+        Corredor(JSONObject d, JSONObject k, Ok fin) throws Exception { this.d = d; this.k = k; this.fin = fin; T = d.getLong("T"); fecha = k.getString("fecha"); q = consulta(d, k); }
         String con(String algo) { return q.substring(0, q.length() - 1) + "," + algo + "}"; }
         /** Cuándo hay que soltar la petición para que llegue al gimnasio cuando su reloj dé la hora. Sin medida, a la hora exacta. */
         long tiro; boolean medido;
@@ -273,7 +273,7 @@ public class SesionGym extends Service {
             long f = tiro - rel(); if (medido && f > 0 && f <= PASO) { if (f > 25) { h.postDelayed(this::lanza, f - 20); return; } hasta(tiro); }
             if ((cargando || ensayando) && rel() < 20000 + tiro) { h.postDelayed(this::lanza, 15); return; }
             if (!lanzado) { lanzado = true; refresco = SystemClock.elapsedRealtime(); }
-            long ini = rel(); boolean ya = armada && !d.optBoolean("simulacro"), corta = directa && !ya; armada = false;
+            long ini = rel(); boolean ya = armada, corta = directa && !ya; armada = false;
             p.intento(ya ? null : corta ? con("\"directa\":true") : q, r -> {
                 String e = r.optString("estado"); long c = r.optLong("clicReservar");
                 apunta(e + " (salió en +" + ini + " ms" + (r.has("abre") ? ", abrir " + r.optLong("abre") + " ms" : "") + (r.optBoolean("directa") ? ", reserva directa" : c > 0 ? ", «Reservar» pulsado" : "") + ")" + (r.has("aviso") ? " «" + r.optString("aviso") + "»" : ""));
@@ -295,7 +295,7 @@ public class SesionGym extends Service {
         }
         void cierra(JSONObject r) throws Exception {
             String e = r.optString("estado");
-            if (e.equals("simulacro") || e.equals("edad") || d.optBoolean("simulacro")) { acaba(r); return; }
+            if (e.equals("edad")) { acaba(r); return; }
             p.paciencia = 2000; boolean corta = directa && r.optLong("clicReservar") > 0; confirma(d, k, r, x -> { JSONObject o = (JSONObject) x;
                 // Se envió de un solo paso y «Mis reservas» dice que no está: queda tiempo para hacerlo abriendo la clase
                 if (corta && o.has("reservas") && o.optString("estado").equals("sin_confirmar") && rel() < VENTANA + 6000 + Math.max(0, tiro)) { directa = false; armada = false; apunta("no consta en «Mis reservas»: se intenta abriendo la clase"); recarga(this::lanza); return; }

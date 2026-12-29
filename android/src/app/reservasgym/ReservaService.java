@@ -39,15 +39,13 @@ public class ReservaService extends Service {
     private void empieza() throws Exception {
         long ahora = System.currentTimeMillis(); JSONArray tareas = new JSONArray(); long[] T = { 0 };
         Almacen.con(this, d -> {
-            JSONArray rs = d.getJSONArray("reglas"); JSONObject s = d.optJSONObject("simulacro");
+            JSONArray rs = d.getJSONArray("reglas");
+            // Cada auto-reserva puede tener su hora: primero la que antes se abre. Las demás salen al acabar esta
+            for (int i = 0; i < rs.length(); i++) if (toca(rs.getJSONObject(i), ahora)) { long p = rs.getJSONObject(i).getLong("prox"); if (T[0] == 0 || p < T[0]) T[0] = p; }
             for (int i = 0; i < rs.length(); i++) {
                 JSONObject r = rs.getJSONObject(i); long p = r.optLong("prox");
-                if (!r.optBoolean("activa") || p == 0 || p == r.optLong("hecha") || p - ahora > Horario.ANTES + 20000 || ahora - p > Horario.TARDE || T[0] != 0 && T[0] != p) continue;
-                T[0] = p; r.put("hecha", p).put("enCurso", true); tareas.put(new JSONObject(r.toString()));
-            }
-            if (T[0] == 0 && s != null && !s.optBoolean("enCurso") && s.getLong("T") - ahora <= Horario.ANTES + 20000 && ahora - s.getLong("T") <= Horario.TARDE) {
-                s.put("enCurso", true); JSONObject r = Almacen.busca(rs, s.getString("regla"));
-                if (r != null) { T[0] = s.getLong("T"); tareas.put(new JSONObject(r.toString()).put("fecha", s.getString("fecha")).put("simulacro", true)); }
+                if (p != T[0] || !toca(r, ahora)) continue;
+                r.put("hecha", p).put("enCurso", true); tareas.put(new JSONObject(r.toString()));
             }
             return null;
         });
@@ -56,9 +54,10 @@ public class ReservaService extends Service {
         new Thread(() -> { Long df = Reloj.desfase(); h.post(() -> { try { reparte(tareas, T[0], df); } catch (Exception e) { Log.e("RG", "reparte", e); acaba(); } }); }).start();
     }
 
+    private static boolean toca(JSONObject r, long ahora) { long p = r.optLong("prox"); return r.optBoolean("activa") && p != 0 && p != r.optLong("hecha") && p - ahora <= Horario.ANTES + 20000 && ahora - p <= Horario.TARDE; }
+
     private void reparte(JSONArray tareas, long T, Long desfase) throws Exception {
         long a = System.currentTimeMillis(), e = SystemClock.elapsedRealtime(), Tel = e + (T - a - (desfase == null ? 0 : desfase));
-        boolean sim = tareas.getJSONObject(0).optBoolean("simulacro");
         JSONArray socios = Almacen.con(this, d -> new JSONArray(d.getJSONArray("socios").toString()));
         JSONArray[] res = new JSONArray[tareas.length()]; for (int i = 0; i < res.length; i++) res[i] = new JSONArray();
         int[] faltan = { 0 }; List<Runnable> salidas = new ArrayList<>();
@@ -69,16 +68,16 @@ public class ReservaService extends Service {
                 if (si) { de.add(i); clases.put(new JSONObject().put("fecha", r.getString("fecha")).put("actividad", r.getString("actividad")).put("inicio", r.getString("inicio"))); }
             }
             if (de.isEmpty()) continue;
-            JSONObject d = new JSONObject().put("usuario", socio.getString("usuario")).put("clave", Secreto.descifra(socio.getString("clave"))).put("T", Tel).put("apertura", T).put("clases", clases).put("simulacro", sim);
+            JSONObject d = new JSONObject().put("usuario", socio.getString("usuario")).put("clave", Secreto.descifra(socio.getString("clave"))).put("T", Tel).put("apertura", T).put("clases", clases);
             Cliente c = new Cliente(this, socio.getInt("hueco")); clientes.add(c); faltan[0]++;
             salidas.add(() -> c.pide("carrera", d, Math.max(30_000, Tel - SystemClock.elapsedRealtime() + 60_000), r -> {
                 try { JSONArray x = r.optJSONArray("resultados");
                     for (int j = 0; j < de.size(); j++) { JSONObject o = x == null ? new JSONObject().put("estado", "error").put("aviso", r.optString("error")) : x.getJSONObject(j); res[de.get(j)].put(o.put("socio", socio.getString("nombre")).put("socioId", socio.getString("id"))); }
                 } catch (Exception ex) { Log.e("RG", "resultado", ex); }
-                if (--faltan[0] == 0) termina(tareas, res, T, desfase, sim);
+                if (--faltan[0] == 0) termina(tareas, res, T, desfase);
             }));
         }
-        if (salidas.isEmpty()) { termina(tareas, res, T, desfase, sim); return; }
+        if (salidas.isEmpty()) { termina(tareas, res, T, desfase); return; }
         for (Runnable r : salidas) r.run();
     }
 
@@ -92,7 +91,6 @@ public class ReservaService extends Service {
         switch (r.optString("estado")) {
             case "reservada": return "reservada";
             case "ya_reservada": return "ya estaba reservada";
-            case "simulacro": return "llegó hasta «Reservar» sin pulsarlo";
             case "llena": return "clase llena";
             case "conflicto": return "ya tiene otra reserva a esa hora";
             case "edad": return "la clase no admite su edad";
@@ -107,27 +105,26 @@ public class ReservaService extends Service {
         }
     }
 
-    private void termina(JSONArray tareas, JSONArray[] res, long T, Long desfase, boolean sim) {
+    private void termina(JSONArray tareas, JSONArray[] res, long T, Long desfase) {
         try {
             for (int i = 0; i < tareas.length(); i++) {
                 JSONObject t = tareas.getJSONObject(i); int bien = 0; StringBuilder s = new StringBuilder(); JSONArray det = new JSONArray(); List<String> claves = new ArrayList<>();
                 det.put(desfase == null ? "Hora de Internet no disponible: se usó la del móvil" : "Reloj del móvil corregido en " + desfase + " ms");
                 for (int j = 0; j < res[i].length(); j++) {
-                    JSONObject r = res[i].getJSONObject(j); String e = r.optString("estado"); if (e.equals("reservada") || e.equals("ya_reservada") || sim && e.equals("simulacro")) bien++; if (e.equals("clave")) claves.add(r.optString("socioId"));
+                    JSONObject r = res[i].getJSONObject(j); String e = r.optString("estado"); if (e.equals("reservada") || e.equals("ya_reservada")) bien++; if (e.equals("clave")) claves.add(r.optString("socioId"));
                     if (s.length() > 0) s.append(" · "); s.append(r.optString("socio")).append(": ").append(frase(r));
                     JSONArray p = r.optJSONArray("pasos"); det.put("— " + r.optString("socio")); for (int k = 0; p != null && k < p.length(); k++) det.put(p.getString(k));
                     tecnico(r, det);
                 }
                 if (res[i].length() == 0) s.append("No tiene ningún socio asignado.");
-                boolean ok = bien > 0 && bien == res[i].length(); String txt = s.toString(), est = ok ? "bien" : "mal", tit = (sim ? "Simulacro · " : "") + t.getString("actividad") + " · " + t.getString("fecha").substring(8) + "/" + t.getString("fecha").substring(5, 7) + " " + t.getString("inicio");
+                boolean ok = bien > 0 && bien == res[i].length(); String txt = s.toString(), est = ok ? "bien" : "mal", tit = t.getString("actividad") + " · " + t.getString("fecha").substring(8) + "/" + t.getString("fecha").substring(5, 7) + " " + t.getString("inicio");
                 Almacen.con(this, d -> {
                     Almacen.anota(d, est, tit, txt, det); JSONObject r = Almacen.busca(d.getJSONArray("reglas"), t.getString("id"));
                     for (String c : claves) { JSONObject so = Almacen.busca(d.getJSONArray("socios"), c); if (so != null) so.put("fallo", true); }
-                    if (sim) d.remove("simulacro");
-                    else if (r != null) { r.put("ultimo", new JSONObject().put("estado", est).put("texto", txt).put("t", T)); r.remove("enCurso"); if (!r.optBoolean("semanal", true)) r.put("activa", false); }
+                    if (r != null) { r.put("ultimo", new JSONObject().put("estado", est).put("texto", txt).put("t", T)); r.remove("enCurso"); if (!r.optBoolean("semanal", true)) r.put("activa", false); }
                     return null;
                 });
-                Alarma.avisa(this, (sim ? ok ? "Simulacro correcto" : "El simulacro ha fallado" : ok ? "¡Reservada! " + t.getString("actividad") : "Reserva sin completar: " + t.getString("actividad")), txt, ok);
+                Alarma.avisa(this, ok ? "¡Reservada! " + t.getString("actividad") : "Reserva sin completar: " + t.getString("actividad"), txt, ok);
             }
         } catch (Exception e) { Log.e("RG", "termina", e); }
         acaba();

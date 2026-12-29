@@ -37,14 +37,12 @@ public class Alarma extends BroadcastReceiver {
                     }
                 }
                 if (!r.optBoolean("activa")) { r.put("prox", 0); continue; }
-                long p = Horario.siguiente(ahora, r.getInt("dia"), Almacen.apertura(d), Almacen.dias(d));
-                if (p == r.optLong("hecha")) { p = Horario.siguiente(p + Horario.TARDE + 1000, r.getInt("dia"), Almacen.apertura(d), Almacen.dias(d)); }
+                long p = Horario.siguiente(ahora, r.getInt("dia"), Almacen.apertura(d, r), Almacen.dias(d));
+                if (p == r.optLong("hecha")) { p = Horario.siguiente(p + Horario.TARDE + 1000, r.getInt("dia"), Almacen.apertura(d, r), Almacen.dias(d)); }
                 if (r.optBoolean("enCurso")) { prox = Math.min(prox, p); continue; }
                 r.put("prox", p).put("fecha", Horario.fecha(p, Almacen.dias(d))); prox = Math.min(prox, p);
             }
-            JSONObject s = d.optJSONObject("simulacro");
-            if (s != null) { if (s.optLong("T") + Horario.TARDE < ahora) d.remove("simulacro"); else if (!s.optBoolean("enCurso")) prox = Math.min(prox, s.getLong("T")); }
-            return prox;
+            d.remove("simulacro"); return prox;
         });
         for (String[] p : perdidas) avisa(c, "No se pudo reservar " + p[0], p[1], false);
         AlarmManager am = c.getSystemService(AlarmManager.class);

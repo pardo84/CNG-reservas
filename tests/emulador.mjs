@@ -1,5 +1,5 @@
 // Prueba de verdad en un Android (emulador) contra la web simulada, con la pantalla apagada y el móvil en reposo.
-// Antes: node tests/servidor.mjs 8123, y la APK compilada con GYM_BASE=http://10.0.2.2:8123.   node tests/emulador.mjs regla|simulacro|manual|perdida
+// Antes: node tests/servidor.mjs 8123, y la APK compilada con GYM_BASE=http://10.0.2.2:8123.   node tests/emulador.mjs regla|horas|manual|perdida
 import { execFileSync } from 'node:child_process'; import dgram from 'node:dgram'; import assert from 'node:assert/strict';
 const ADB = process.env.ADB || 'adb', PK = 'app.reservasgym', adb = (...a) => execFileSync(ADB, a, { encoding: 'utf8', timeout: 30000 }).trim(), sh = (...a) => adb('shell', ...a), duerme = ms => new Promise(r => setTimeout(r, ms));
 const web = async r => (await fetch(`http://127.0.0.1:${process.env.CONTROL || 8124}` + r)).json();
@@ -38,14 +38,19 @@ if (modo === 'mide') {
   for (const [k, v] of Object.entries(r)) console.log(k.padEnd(24), v, 'ms'); await web('/?latencia=60&cal=0&salta=false'); console.log('medida: todo bien'); process.exit();
 }
 const ids = [await socio('ana'), await socio('bruno')], df = await desfase();
-if (modo === 'simulacro') {
-  await js(`haz('guardaRegla',JSON.stringify({actividad:'FULL BODY',dia:(dow(iso(Date.now()))+3)%7,inicio:'06:15',socios:['${ids[0]}'],semanal:true,activa:true}))`);
-  await js(`haz('simulacro',(lee(),E.reglas[0].id))`); ws.close(); reposo(); await duerme(135000); despierta(); await pagina(); await lista(); const h = JSON.parse(await js('JSON.stringify((lee(),E.historial[0]))')); console.log(h.titulo, '|', h.texto); console.log(h.detalle.join('\n')); assert.equal(h.estado, 'bien'); assert.equal((await web('/')).reservas.length, 0); console.log('simulacro: todo bien'); process.exit();
-}
 // Una apertura de verdad dentro de unos dos minutos, en el minuto exacto
 const T = Math.ceil((Date.now() + df + (process.argv[3] === 'reinicio' ? 160000 : 100000)) / 60000) * 60000, hora = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(T);
 await web('/?abre=' + Math.round(T - df + (process.argv[3] === 'reinicio' ? 700 : +process.env.TARDE || 0))); await js(`haz('ajustes','${hora}',7)`);
 await js(`haz('guardaRegla',JSON.stringify({actividad:'FULL BODY',dia:dow(iso(${T})),inicio:'06:15',socios:${JSON.stringify(ids)},semanal:true,activa:true}))`);
+// Dos auto-reservas con hora propia, separadas un minuto: la segunda se prepara al acabar la primera. La general es otra
+if (modo === 'horas') {
+  const h = t => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(t); await js(`haz('ajustes','03:33',7)`);
+  await js(`(lee(),E.reglas.forEach(r=>haz('borraRegla',r.id)))`); assert.equal(await js('(lee(),E.reglas.length)'), 0);
+  for (const [t, act, ini, s] of [[T + 60000, 'PILATES', '09:15', ids[1]], [T, 'FULL BODY', '06:15', ids[0]]]) await js(`haz('guardaRegla',JSON.stringify({actividad:'${act}',dia:dow(iso(${T})),inicio:'${ini}',socios:['${s}'],semanal:true,activa:true,hora:'${h(t)}'}))`);
+  ws.close(); sh('input', 'keyevent', 'KEYCODE_HOME'); reposo(); await duerme(T - Date.now() - df + 78000); const w = await web('/'); console.log(w.registro.filter(x => x.q === 'reserva').map(x => `${x.u} ${x.n} T+${Math.round(x.t + df - T)} ms`).join('\n'));
+  despierta(); await pagina(); await lista(); console.log(await js(`(lee(),E.historial.slice(0,2).map(h=>h.titulo+' | '+h.texto+'\\n'+h.detalle.join('\\n')).join('\\n'))`)); assert.deepEqual(w.reservas.map(x => [x.u, x.n, x.a]), [['ana', 'FULL BODY', '06:15'], ['bruno', 'PILATES', '09:15']]);
+  assert.deepEqual(await js(`E.reglas.map(r=>(r.prox-${T})/6e4)`), [10081, 10080]); console.log('horas: todo bien'); process.exit();
+}
 console.log('apertura', hora, 'desfase del PC', Math.round(df), 'ms;', 'próxima', await js(`(lee(),E.reglas[0].prox-${T})`)); ws.close();
 sh('input', 'keyevent', 'KEYCODE_HOME');
 if (modo === 'perdida') { sh('am', 'force-stop', PK); await duerme(T - Date.now() + 125000); await pagina(); await lista(); const h = JSON.parse(await js('JSON.stringify((lee(),E.historial[0]))')); console.log(h.texto); assert.equal(h.estado, 'mal'); process.exit(); }

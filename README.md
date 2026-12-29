@@ -40,4 +40,4 @@ node tests/motor.test.mjs
 node tests/pantallas.test.mjs
 ```
 
-En un emulador, con la pantalla apagada: `node tests/servidor.mjs 8123`, compilar con `GYM_BASE=http://10.0.2.2:8123` y `node tests/emulador.mjs regla|simulacro|manual|perdida`.
+En un emulador, con la pantalla apagada: `node tests/servidor.mjs 8123`, compilar con `GYM_BASE=http://10.0.2.2:8123` y `node tests/emulador.mjs regla|horas|manual|perdida`.
