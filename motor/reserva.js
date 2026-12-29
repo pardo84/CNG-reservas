@@ -100,6 +100,11 @@
     return 'aviso';
   }
 
+  // La web usa la misma ventana para avisar y para preguntar: si trae «Reservar», es la pregunta
+  const NEGATIVA = /altra reserva en aquesta franja|fora d'horari|no es reservable|hora no seleccionable/;
+  const pregunta = m => NEGATIVA.test(norma(m.innerText)) ? null : [...m.querySelectorAll('button, input[type="button"], input[type="submit"], a, [onclick], .btn')].find(b => norma(b.innerText || b.value) === 'reservar' && visible(b)) || null;
+  const HECHA = /reserva (realitzada|confirmada|correcta|feta)|s'ha reservat|reservad[ao] correctament/;
+
   // ----- Un intento: clic en la clase → «Reservar» → respuesta -----
   let it = null;
   function acaba(estado, extra) { if (!it || it.fin) return; it.obs.disconnect(); it.fin = Object.assign({ estado, tarjeta: it.tarjeta, abre: it.abre, respuesta: it.respuesta, clic: it.t0, clicReservar: it.t1 || 0 }, extra); cierra(); }
@@ -108,18 +113,29 @@
     const ahora = Date.now(), e = edad(), c = condiciones();
     const deEsta = m => { if (it.fase) it.respuesta = ahora - it.t1; else it.abre = ahora - it.t0; return { aviso: texto(m).slice(0, 300) }; };
     if (e) return acaba('edad', deEsta(e));
+    if (c && !texto(c)) return;
+    const si = c && pregunta(c);
+    if (si) {
+      // La misma pregunta, ya contestada, sigue a la vista hasta que la web responde. Como mucho se confirma dos veces, y solo si pregunta otra cosa
+      const t = texto(c);
+      if (it.pulsado === t || it.clics >= 2) { if (ahora - it.t1 > it.esperaRespuesta) acaba('enviada'); return; }
+      if (!it.fase) it.abre = ahora - it.t0;
+      if (it.simulacro) return acaba('simulacro');
+      it.fase = 1; it.pulsado = t; it.clics++; it.t1 = Date.now(); si.click(); return;
+    }
+    if (c && it.fase && HECHA.test(norma(c.innerText))) { deEsta(c); return acaba('reservada'); }
     if (c) { const x = deEsta(c); return acaba(clasifica(x.aviso, it.tarjeta), x); }
     if (it.fase === 0) {
       const b = botones().find(x => !it.previos.has(x));
       if (b) {
         it.abre = ahora - it.t0;
         if (it.simulacro) return acaba('simulacro');
-        it.fase = 1; it.t1 = Date.now(); b.click();
+        it.fase = 1; it.clics++; it.t1 = Date.now(); b.click();
       } else if (ahora - it.t0 > it.esperaAbrir) acaba('sin_respuesta');
       return;
     }
     const v = busca(it.q);
-    if (v && reservada(v) || [...document.querySelectorAll('.modal, #ferreserva')].some(m => abierto(m) && /reserva (realitzada|confirmada|correcta|feta)|s'ha reservat|reservad[ao] correctament/.test(norma(m.innerText)))) { it.respuesta = ahora - it.t1; return acaba('reservada'); }
+    if (v && reservada(v) || [...document.querySelectorAll('.modal, #ferreserva')].some(m => abierto(m) && HECHA.test(norma(m.innerText)))) { it.respuesta = ahora - it.t1; return acaba('reservada'); }
     if (ahora - it.t1 > it.esperaRespuesta) acaba('enviada');
   }
   function intenta(q) {
@@ -128,7 +144,7 @@
     const c = busca(q);
     if (!c) return { estado: 'no_encontrada', delDia: tarjetas(q.fecha).length };
     if (reservada(c)) return { estado: 'ya_reservada', tarjeta: texto(c).slice(0, 160) };
-    it = { q, simulacro: !!q.simulacro, esperaAbrir: q.esperaAbrir || 2500, esperaRespuesta: q.esperaRespuesta || 2500, tarjeta: texto(c).slice(0, 160), previos: new Set(botones()), fase: 0, t0: 0, fin: null, obs: new MutationObserver(paso) };
+    it = { q, simulacro: !!q.simulacro, esperaAbrir: q.esperaAbrir || 2500, esperaRespuesta: q.esperaRespuesta || 4000, tarjeta: texto(c).slice(0, 160), previos: new Set(botones()), fase: 0, clics: 0, pulsado: null, t0: 0, fin: null, obs: new MutationObserver(paso) };
     it.obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     it.t0 = Date.now(); c.click(); paso();
     return it.fin;

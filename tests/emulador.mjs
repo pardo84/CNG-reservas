@@ -16,7 +16,7 @@ const reposo = () => { sh('input', 'keyevent', 'KEYCODE_SLEEP'); sh('dumpsys', '
 const despierta = () => { sh('dumpsys', 'deviceidle', 'unforce'); sh('dumpsys', 'battery', 'reset'); sh('input', 'keyevent', 'KEYCODE_WAKEUP'); sh('wm', 'dismiss-keyguard'); };
 const modo = process.argv[2];
 const lista = async () => { for (let i = 0; i < 40; i++) { if (await js('document.readyState==="complete"&&typeof lee==="function"')) return; await duerme(250); } throw new Error('la página no carga: ' + await js('document.documentElement.outerHTML.slice(0,300)')); };
-await pagina(); await lista(); await web('/limpia?abre=0&vacia=false&caida=false'); await limpia();
+await pagina(); await lista(); await web('/limpia?abre=0&vacia=false&caida=false&' + (process.env.WEB || '')); await limpia();
 if (modo === 'manual') {
   const a = await socio('ana'), b = await socio('bruno'), m = await socio('malo', 'nada');
   const r = await js(`(async()=>{const f=suma(iso(Date.now()),3),z={};const t=performance.now();z.clases=(await pide('${a}','clases',{fecha:f})).clases.length;z.ms=Math.round(performance.now()-t);

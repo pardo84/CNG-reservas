@@ -296,7 +296,7 @@ public class SesionGym extends Service {
         }
         void intento(String q, Uno fin) {
             Mal mal = m -> { try { fin.va(new JSONObject().put("estado", "error").put("aviso", m)); } catch (Exception e) { } };
-            Runnable mira = () -> hasta("__rg.mira()", x -> x instanceof JSONObject, 7000, 12, x -> fin.va((JSONObject) x), mal, "Sin respuesta.");
+            Runnable mira = () -> hasta("__rg.mira()", x -> x instanceof JSONObject, 12000, 12, x -> fin.va((JSONObject) x), mal, "Sin respuesta.");
             // Un intento no se repite aunque se pierda la respuesta: se mira cómo va, para no pulsar dos veces
             una("__rg.intenta(" + q + ")", r -> { if (r instanceof JSONObject) fin.va((JSONObject) r); else mira.run(); }, m -> { if (m.equals(PERDIDA)) mira.run(); else mal.va(m); }, true);
         }
