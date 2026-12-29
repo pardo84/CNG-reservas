@@ -105,7 +105,7 @@ public class SesionGym extends Service {
     private void reserva(JSONObject d, Ok fin, Mal mal) throws Exception {
         String q = consulta(d, d);
         pag().calendario(d, d.getString("fecha"), p -> p.intento(q, r -> {
-            String e = r.optString("estado");
+            String e = r.optString("estado"); if (e.equals("sesion")) p.usada = 0;
             if (r.optLong("clicReservar") == 0 && !e.equals("enviada") && !e.equals("reservada") && !e.equals("conflicto") && !e.equals("sin_respuesta")) { fin.va(r); return; }
             p.confirma(d, d, r, fin);
         }), mal);
@@ -172,6 +172,8 @@ public class SesionGym extends Service {
             p.intento(q, r -> {
                 String e = r.optString("estado"); long c = r.optLong("clicReservar");
                 apunta(e + " (salió en +" + ini + " ms" + (r.has("abre") ? ", abrir " + r.optLong("abre") + " ms" : "") + (c > 0 ? ", «Reservar» pulsado" : "") + ")" + (r.has("aviso") ? " «" + r.optString("aviso") + "»" : ""));
+                // La web ha pedido entrar otra vez: se entra y se sigue, si aún hay tiempo
+                if (e.equals("sesion") && rel() < VENTANA) { p.usada = 0; p.calendario(d, fecha, x -> lanza(), m -> { try { cierra(r); } catch (Exception x) { acaba(r); } }); return; }
                 boolean otra = e.equals("cerrada") || e.equals("no_encontrada") || e.equals("sin_respuesta") || e.equals("no_reservable") || e.equals("aviso") || e.equals("error") || e.equals("sin_intento");
                 // Tras pulsar «Reservar» no se repite a ciegas, salvo que la web haya dicho claramente que no era la hora
                 if (!otra || c > 0 && !e.equals("cerrada") || rel() > VENTANA) { cierra(r); return; }
@@ -275,11 +277,11 @@ public class SesionGym extends Service {
         }
         /** Abre el calendario en la semana de esa fecha. Aprovecha la página si se usó hace poco. */
         void calendario(JSONObject d, String fecha, Lista ok, Mal mal) {
-            Hecho abrir = () -> entra(d, () -> js("!!window.__viejo||/groupclasses/.test(location.pathname)||(window.__viejo=1)&&__rg.irActividades()", r -> {
+            Hecho abrir = () -> entra(d, () -> js("!!window.__viejo||/\\/groupclasses\\//.test(location.pathname)||(window.__viejo=1)&&__rg.irActividades()", r -> {
                 if (!Boolean.TRUE.equals(r)) { mal.va("No encuentro «Activitats dirigides» en la web."); return; }
                 donde = "abrir el calendario";
                 hasta("window.__viejo?null:__rg.calendario(" + JSONObject.quote(fecha) + ")", x -> x instanceof JSONObject && ((JSONObject) x).optBoolean("listo"), 15000, 40,
-                    x -> semana(fecha, y -> { usada = SystemClock.elapsedRealtime(); ok.va(this); }, mal), mal, LENTA);
+                    x -> { if (((JSONObject) x).optBoolean("publico")) { mal.va("La web ha abierto el calendario público, donde no se puede reservar."); return; } semana(fecha, y -> { usada = SystemClock.elapsedRealtime(); ok.va(this); }, mal); }, mal, LENTA);
             }, mal), mal);
             try {
                 if (usada > 0 && SystemClock.elapsedRealtime() - usada < 300000) semana(fecha, y -> { usada = SystemClock.elapsedRealtime(); ok.va(this); }, m -> { try { abrir.va(); } catch (Exception e) { mal.va(LENTA); } });

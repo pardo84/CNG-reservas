@@ -94,6 +94,9 @@ public class ReservaService extends Service {
             case "cerrada": return "la web dijo que el plazo no estaba abierto";
             case "no_encontrada": return "la clase no aparece en el calendario";
             case "sin_confirmar": return "no se ha podido confirmar; mira «Mis reservas»";
+            case "sin_respuesta": return "la web no abrió la clase al pulsarla";
+            case "sesion": return "la web pidió entrar otra vez al pulsar la clase";
+            case "sin_intento": return "la web cambió de página al pulsar la clase";
             case "clave": return "la web no acepta su usuario o contraseña";
             default: return a.isEmpty() ? "la web no respondió" : a;
         }

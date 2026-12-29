@@ -16,8 +16,9 @@ export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, 
     let q=null; const m=(id,t)=>{const e=document.getElementById(id);if(t)e.querySelector('.t').innerText=t;
       if(e.classList.contains('fade')){setTimeout(()=>{e.style.display='block';e.classList.add('show')},150)}else{e.style.display='block';e.classList.add('show')}};
     window.jaxon_cambiarFechaCalendario=iso=>llama('/x/semana?f='+iso,r=>{document.getElementById('cal').innerHTML=r.h});
-    window.abreClase=(f,n,a)=>{q={f,n,a};llama('/x/abre?'+new URLSearchParams(q),r=>r.ok?m('ferreserva'):m('CondicionsModal',r.t))};
+    window.abreClase=(f,n,a)=>{q={f,n,a};llama('/x/abre?'+new URLSearchParams(q),r=>r.ir?location.href=r.ir:r.ok?m('ferreserva'):m('CondicionsModal',r.t))};
     window.confirma=()=>llama('/x/reserva?'+new URLSearchParams(q),r=>{if(!r.ok)return m('CondicionsModal',r.t);const e=document.getElementById('ferreserva');e.style.display='none';e.classList.remove('show');if(!r.muda)jaxon_cambiarFechaCalendario(q.f)});`;
+  const MENU = '<nav><a href="/cat/poliwin/slogin-groupclasses/dataAct/fis999">Reserves fisioteràpia</a><a href="/cat/poliwin/slogin-groupclasses/dataAct/abc123">Reserves activitats dirigides</a></nav>';
   const fade = () => S.animada ? 'fade' : '';
   S.servidor = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'), sid = /(?:^|; )SID=(\w+)/.exec(req.headers.cookie || '')?.[1], quien = S.sesiones.get(sid), t = Date.now();
@@ -30,9 +31,13 @@ export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, 
           if (p.get('mypassword') !== 'clave-' + n) return html(entrada('Usuari o contrasenya incorrectes'));
           const s = 's' + Math.random().toString(36).slice(2); S.sesiones.set(s, n); return html('', 302, { 'Set-Cookie': `SID=${s}; Path=/`, Location: '/cat/poliwin/reserves' }); }
         return html(entrada()); }
+      // El calendario público se ve igual, pero al pulsar una clase manda a otra página de entrada
+      if (u.pathname.startsWith('/cat/poliwin/slogin-groupclasses')) return html(pag(MENU + `<div id="cal">${grilla(new Date().toISOString().slice(0, 10))}</div>`, JS + "window.abreClase=()=>{location.href='/cat/usuari/login_reserva'};"));
+      if (u.pathname === '/cat/usuari/login_reserva') return html(entrada());
+      if (!quien && u.pathname === '/x/abre') return json({ ir: '/cat/usuari/login_reserva' });
       if (!quien) return html('', 302, { Location: '/cat' });
-      if (u.pathname === '/cat/poliwin/reserves') return html(pag('<a href="/cat/poliwin/groupclasses/dataAct/abc123">ACTIVITATS DIRIGIDES</a>'));
-      if (u.pathname.startsWith('/cat/poliwin/groupclasses')) return html(pag(`<div id="cal">${grilla(new Date().toISOString().slice(0, 10), quien)}</div>
+      if (u.pathname === '/cat/poliwin/reserves') return html(pag(MENU + '<a href="/cat/poliwin/groupclasses/dataAct/fis999">FISIOTERÀPIA</a>' + (S.sinEnlace ? '' : '<a href="/cat/poliwin/groupclasses/dataAct/abc123">ACTIVITATS DIRIGIDES</a>')));
+      if (u.pathname.startsWith('/cat/poliwin/groupclasses')) return html(pag(MENU + `<div id="cal">${grilla(new Date().toISOString().slice(0, 10), quien)}</div>
         <div id="CondicionsModal" class="modal ${fade()}"><div class="t"></div><button id="Tancar">Tancar</button></div><div id="modal" class="modal ${fade()}"><div class="t"></div></div>
         <div id="ferreserva" class="modal ${fade()}"><button id="boto_confirmar_reserva" onclick="confirma()">Reservar</button></div>`, JS));
       if (u.pathname === '/x/semana' && S.caida) return html('', 500);

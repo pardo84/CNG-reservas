@@ -29,9 +29,15 @@
     b.click(); return true;
   }
   function irActividades() {
-    const a = [...document.querySelectorAll('a')].find(x => norma(x.innerText).includes('activitats dirigides')) || document.querySelector('a[href*="groupclasses"]');
-    if (!a) return false;
-    a.click(); return true;
+    // Hay dos calendarios: el público («slogin-groupclasses»), que solo deja mirar, y el de socios. Reservar solo se puede en el segundo
+    const as = [...document.querySelectorAll('a')], suyo = x => norma(x.textContent).includes('activitats dirigides'), publico = x => /slogin/.test(x.getAttribute('href') || '');
+    const deSocios = as.filter(x => /\/groupclasses\//.test(x.getAttribute('href') || '')), menu = as.find(x => suyo(x) && publico(x));
+    const cual = menu && (menu.getAttribute('href').match(/dataAct\/(\w+)/) || [])[1];
+    const a = deSocios.find(suyo) || (cual && deSocios.find(x => x.href.includes(cual))) || as.find(x => suyo(x) && !publico(x));
+    if (a) { a.click(); return true; }
+    if (cual) { location.href = menu.href.replace('slogin-groupclasses', 'groupclasses'); return true; }
+    if (deSocios.length !== 1) return false;
+    deSocios[0].click(); return true;
   }
 
   // ----- Calendario -----
@@ -46,7 +52,7 @@
   }
   // ¿Ha contestado el servidor a la última petición? Distingue una semana sin clases de una web caída
   const respondida = () => performance.getEntriesByType('resource').some(e => /^(xmlhttprequest|fetch)$/.test(e.initiatorType) && !/favicon/.test(e.name) && e.responseEnd > 0 && (e.responseStatus === undefined || e.responseStatus === 200));
-  const calendario = iso => ({ listo: typeof window.jaxon_cambiarFechaCalendario === 'function', hay: tarjetas(iso).length, nuevas: tarjetas(iso).filter(c => !c.dataset.rgViejo).length,
+  const calendario = iso => ({ publico: /slogin/.test(location.pathname), listo: typeof window.jaxon_cambiarFechaCalendario === 'function', hay: tarjetas(iso).length, nuevas: tarjetas(iso).filter(c => !c.dataset.rgViejo).length,
     semana: [...document.querySelectorAll('.class')].filter(c => !c.dataset.rgViejo).length });
   function clases(iso) {
     const vistos = new Set();
@@ -113,7 +119,7 @@
       return;
     }
     const v = busca(it.q);
-    if (v && reservada(v) || [...document.querySelectorAll('.modal')].some(m => abierto(m) && /reserva (realitzada|confirmada|correcta|feta)|s'ha reservat|reservad[ao] correctament/.test(norma(m.innerText)))) { it.respuesta = ahora - it.t1; return acaba('reservada'); }
+    if (v && reservada(v) || [...document.querySelectorAll('.modal, #ferreserva')].some(m => abierto(m) && /reserva (realitzada|confirmada|correcta|feta)|s'ha reservat|reservad[ao] correctament/.test(norma(m.innerText)))) { it.respuesta = ahora - it.t1; return acaba('reservada'); }
     if (ahora - it.t1 > it.esperaRespuesta) acaba('enviada');
   }
   function intenta(q) {
@@ -127,7 +133,8 @@
     it.t0 = Date.now(); c.click(); paso();
     return it.fin;
   }
-  const mira = () => { paso(); return it ? it.fin : { estado: 'sin_intento' }; };
+  // Sin intento y en una página de entrada: al pulsar la clase, la web ha pedido entrar otra vez
+  const mira = () => { paso(); return it ? it.fin : { estado: campoUsuario() ? 'sesion' : 'sin_intento' }; };
 
   // ----- Mis reservas -----
   const DIA = /(DILLUNS|DIMARTS|DIMECRES|DIJOUS|DIVENDRES|DISSABTE|DIUMENGE)\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i;
