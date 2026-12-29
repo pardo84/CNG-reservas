@@ -60,7 +60,7 @@ public class ReservaService extends Service {
         long a = System.currentTimeMillis(), e = SystemClock.elapsedRealtime(), Tel = e + (T - a - (desfase == null ? 0 : desfase));
         JSONArray socios = Almacen.con(this, d -> new JSONArray(d.getJSONArray("socios").toString()));
         JSONArray[] res = new JSONArray[tareas.length()]; for (int i = 0; i < res.length; i++) res[i] = new JSONArray();
-        int[] faltan = { 0 }; List<Runnable> salidas = new ArrayList<>();
+        int[] faltan = { 0 }; Revision rev = new Revision(tareas, T); List<Runnable> salidas = new ArrayList<>();
         for (int s = 0; s < socios.length(); s++) {
             JSONObject socio = socios.getJSONObject(s); JSONArray clases = new JSONArray(); List<Integer> de = new ArrayList<>();
             for (int i = 0; i < tareas.length(); i++) {
@@ -69,8 +69,8 @@ public class ReservaService extends Service {
             }
             if (de.isEmpty()) continue;
             JSONObject d = new JSONObject().put("usuario", socio.getString("usuario")).put("clave", Secreto.descifra(socio.getString("clave"))).put("T", Tel).put("apertura", T).put("clases", clases);
-            Cliente c = new Cliente(this, socio.getInt("hueco")); clientes.add(c); faltan[0]++;
-            salidas.add(() -> c.pide("carrera", d, Math.max(30_000, Tel - SystemClock.elapsedRealtime() + 60_000), r -> {
+            Cliente c = new Cliente(this, socio.getInt("hueco")); clientes.add(c); faltan[0]++; String nombre = socio.getString("nombre"); for (int i : de) rev.espera(i, nombre);
+            salidas.add(() -> c.pide("carrera", d, Math.max(30_000, Tel - SystemClock.elapsedRealtime() + 60_000), x -> rev.llega(de.get(x.optInt("clase")), nombre, x), r -> {
                 try { JSONArray x = r.optJSONArray("resultados");
                     for (int j = 0; j < de.size(); j++) { JSONObject o = x == null ? new JSONObject().put("estado", "error").put("aviso", r.optString("error")) : x.getJSONObject(j); res[de.get(j)].put(o.put("socio", socio.getString("nombre")).put("socioId", socio.getString("id"))); }
                 } catch (Exception ex) { Log.e("RG", "resultado", ex); }
@@ -79,6 +79,27 @@ public class ReservaService extends Service {
         }
         if (salidas.isEmpty()) { termina(tareas, res, T, desfase); return; }
         for (Runnable r : salidas) r.run();
+        // Si alguno no ha contestado, se avisa con lo que haya antes de la hora
+        long queda = Tel - SystemClock.elapsedRealtime() - 4500; if (queda > 0) h.postDelayed(() -> { if (faltan[0] > 0) rev.avisa(); }, queda);
+    }
+
+    /** La revisión de unos segundos antes: si cada socio ha podido entrar y su clase está. */
+    private final class Revision {
+        final JSONArray tareas; final long T; final java.util.Map<String, JSONObject> partes = new java.util.LinkedHashMap<>(); boolean hecha;
+        Revision(JSONArray tareas, long T) { this.tareas = tareas; this.T = T; }
+        void espera(int i, String socio) { partes.put(i + "|" + socio, new JSONObject()); }
+        void llega(int i, String socio, JSONObject r) { partes.put(i + "|" + socio, r); for (JSONObject x : partes.values()) if (x.length() == 0) return; avisa(); }
+        void avisa() {
+            if (hecha) return; hecha = true; boolean bien = true; StringBuilder s = new StringBuilder();
+            for (int i = 0; i < tareas.length(); i++) {
+                JSONObject t = tareas.optJSONObject(i); if (i > 0) s.append("\n"); s.append(t.optString("actividad")).append(" ").append(t.optString("inicio")).append(" · "); String sep = "";
+                for (java.util.Map.Entry<String, JSONObject> p : partes.entrySet()) { if (!p.getKey().startsWith(i + "|")) continue;
+                    String e = p.getValue().optString("estado"); boolean ok = e.equals("armada") || e.equals("cerrada") || e.equals("ya_reservada"); bien &= ok;
+                    s.append(sep).append(p.getKey().substring(p.getKey().indexOf('|') + 1)).append(": ").append(e.equals("ya_reservada") ? "ya la tiene" : ok ? "todo listo" : e.isEmpty() || e.equals("sin_respuesta") ? "la web no ha contestado a tiempo" : frase(p.getValue())); sep = ", "; }
+            }
+            s.append("\n").append(bien ? "Se pide a las " : "Se intentará igualmente a las ").append(java.time.Instant.ofEpochMilli(T).atZone(Horario.MADRID).toLocalTime().toString().substring(0, 5)).append(".");
+            Alarma.avisa(ReservaService.this, Alarma.REVISION, bien ? "Revisión correcta" : "La revisión ha encontrado un problema", s.toString(), bien);
+        }
     }
 
     /** Lo que envió la web al reservar, para el detalle del historial. */

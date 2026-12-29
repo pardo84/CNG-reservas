@@ -86,7 +86,7 @@ public class SesionGym extends Service {
                 case "prepara": pag().calendario(d, d.getString("fecha"), p -> fin.va(new JSONObject().put("ok", true)), mal); break;
                 case "anular": anula(d, fin, mal); break;
                 case "reservar": reserva(d, fin, mal); break;
-                case "carrera": carrera(d, fin); break;
+                case "carrera": carrera(d, fin, r -> { Message q = Message.obtain(); Bundle b = new Bundle(); b.putString("p", r.toString()); q.setData(b); a.send(q); }); break;
                 default: mal.va("Orden desconocida");
             } };
             // Si este hueco era de otro socio, se empieza sin su sesión
@@ -183,11 +183,11 @@ public class SesionGym extends Service {
     }
 
     // ----- La hora de apertura -----
-    private void carrera(JSONObject d, Ok fin) throws Exception {
+    private void carrera(JSONObject d, Ok fin, Uno parte) throws Exception {
         JSONArray cs = d.getJSONArray("clases"), res = new JSONArray(); int[] faltan = { cs.length() };
         for (int i = 0; i < cs.length(); i++) res.put(JSONObject.NULL);
         List<Corredor> ks = new ArrayList<>();
-        for (int i = 0; i < cs.length(); i++) { int n = i; ks.add(new Corredor(d, cs.getJSONObject(i), r -> { res.put(n, r); if (--faltan[0] == 0) fin.va(new JSONObject().put("resultados", res)); })); }
+        for (int i = 0; i < cs.length(); i++) { int n = i; ks.add(new Corredor(d, cs.getJSONObject(i), r -> { res.put(n, r); if (--faltan[0] == 0) fin.va(new JSONObject().put("resultados", res)); }, r -> parte.va(new JSONObject().put("clase", n).put("estado", r.optString("estado")).put("aviso", r.optString("aviso"))))); }
         // La primera página entra con la contraseña; las demás aprovechan su sesión
         ks.get(0).despues = () -> { for (Corredor k : ks.subList(1, ks.size())) k.prepara(); };
         ks.get(0).prepara();
@@ -195,9 +195,9 @@ public class SesionGym extends Service {
 
     private final class Corredor {
         static final long VENTANA = 8000, REFRESCO = 1200, PAUSA = 60, PASO = 900;
-        final JSONObject d, k; final Ok fin; final long T; final String q, fecha; boolean directa = true; Pagina p = new Pagina(); Runnable despues; final JSONArray pasos = new JSONArray();
+        final JSONObject d, k; final Ok fin; final Uno parte; final long T; final String q, fecha; boolean directa = true; Pagina p = new Pagina(); Runnable despues; final JSONArray pasos = new JSONArray();
         long refresco; int perdida; boolean lanzado;
-        Corredor(JSONObject d, JSONObject k, Ok fin) throws Exception { this.d = d; this.k = k; this.fin = fin; T = d.getLong("T"); fecha = k.getString("fecha"); q = consulta(d, k); }
+        Corredor(JSONObject d, JSONObject k, Ok fin, Uno parte) throws Exception { this.parte = parte; this.d = d; this.k = k; this.fin = fin; T = d.getLong("T"); fecha = k.getString("fecha"); q = consulta(d, k); }
         String con(String algo) { return q.substring(0, q.length() - 1) + "," + algo + "}"; }
         /** Cuándo hay que soltar la petición para que llegue al gimnasio cuando su reloj dé la hora. Sin medida, a la hora exacta. */
         long tiro; boolean medido;
@@ -250,7 +250,7 @@ public class SesionGym extends Service {
             p.intento(con("\"arma\":true,\"esperaAbrir\":6000"), r -> {
                 ensayando = false; String e = r.optString("estado"); armada = e.equals("armada");
                 apunta("ensayo: " + (armada ? "la web ya enseña «Reservar», queda a falta de pulsarlo (abrir " + r.optLong("abre") + " ms)" : e + (r.has("abre") ? ", contesta en " + r.optLong("abre") + " ms" : "") + (r.has("aviso") ? " «" + r.optString("aviso") + "»" : "")));
-                if (e.equals("sesion") && rel() < tiro - 6000) recarga(this::ensaya);
+                if (e.equals("sesion") && rel() < tiro - 6000) recarga(this::ensaya); else parte.va(r);
             });
         }
         /** Trae el calendario otra vez. Son unos dos segundos: mientras dura, no se intenta nada. */

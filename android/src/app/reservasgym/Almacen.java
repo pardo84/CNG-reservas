@@ -8,6 +8,7 @@ import org.json.JSONObject;
 
 /** Socios, auto-reservas, historial y ajustes. Solo se usa desde el proceso principal. */
 final class Almacen {
+    static final String HORA = "09:10";
     static final int MAX_SOCIOS = 4, MAX_HISTORIAL = 200;
     private static JSONObject d;
     private Almacen() { }
@@ -18,9 +19,12 @@ final class Almacen {
     static synchronized <T> T con(Context c, Cambio<T> f) {
         try {
             if (d == null) d = new JSONObject(c.getSharedPreferences("datos", 0).getString("d", "{}"));
+            String antes = d.toString();
             for (String k : new String[]{"socios", "reglas", "historial"}) if (!d.has(k)) d.put(k, new JSONArray());
-            if (!d.has("ajustes")) d.put("ajustes", new JSONObject().put("hora", "09:15").put("dias", 7));
-            String antes = d.toString(); T r = f.haz(d); String ahora = d.toString();
+            if (!d.has("ajustes")) d.put("ajustes", new JSONObject().put("hora", HORA).put("dias", 7));
+            // Hasta la 1.0.10 la hora de serie era las 9:15: quien no la había cambiado pasa a la nueva, una sola vez
+            if (!d.has("base")) { JSONObject a = d.getJSONObject("ajustes"); if (a.optString("hora").equals("09:15")) a.put("hora", HORA); d.put("base", HORA); }
+            T r = f.haz(d); String ahora = d.toString();
             if (!ahora.equals(antes)) c.getSharedPreferences("datos", 0).edit().putString("d", ahora).commit();
             return r;
         } catch (RuntimeException e) { throw e; } catch (Exception e) { throw new RuntimeException(e.getMessage(), e); }
@@ -30,7 +34,7 @@ final class Almacen {
     static String nuevoId() { return java.util.UUID.randomUUID().toString().substring(0, 8); }
     /** La hora de esa auto-reserva; si no tiene una propia, la general. */
     static LocalTime apertura(JSONObject d, JSONObject regla) { String h = regla.optString("hora"); return h.isEmpty() ? apertura(d) : LocalTime.parse(h); }
-    static LocalTime apertura(JSONObject d) { return LocalTime.parse(d.optJSONObject("ajustes").optString("hora", "09:15")); }
+    static LocalTime apertura(JSONObject d) { return LocalTime.parse(d.optJSONObject("ajustes").optString("hora", HORA)); }
     static int dias(JSONObject d) { return d.optJSONObject("ajustes").optInt("dias", 7); }
 
     /** Añade una línea al principio del historial. estado: bien, mal o info. */

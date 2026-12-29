@@ -30,14 +30,16 @@ final class Cliente {
     static JSONObject error(String m) { try { return new JSONObject().put("error", m); } catch (Exception e) { return new JSONObject(); } }
 
     /** Una sola respuesta por petición, aunque tarde demasiado o se cierre el otro proceso. */
-    void pide(String op, JSONObject datos, long limite, Resp fin) {
+    void pide(String op, JSONObject datos, long limite, Resp fin) { pide(op, datos, limite, x -> { }, fin); }
+    /** `parte` recibe lo que se va sabiendo antes de acabar. */
+    void pide(String op, JSONObject datos, long limite, Resp parte, Resp fin) {
         boolean[] ya = { false }; Resp[] r = { null };
         r[0] = x -> { if (ya[0]) return; ya[0] = true; vivas.remove(r[0]); fin.da(x); };
         vivas.add(r[0]); h.postDelayed(() -> r[0].da(error("La web del gimnasio no ha contestado a tiempo.")), limite);
         Runnable manda = () -> {
             try {
                 Message m = Message.obtain(); Bundle b = new Bundle(); b.putString("op", op); b.putString("d", datos.toString()); m.setData(b);
-                m.replyTo = new Messenger(new Handler(Looper.getMainLooper(), q -> { try { r[0].da(new JSONObject(q.getData().getString("r"))); } catch (Exception e) { r[0].da(error("Respuesta ilegible.")); } return true; }));
+                m.replyTo = new Messenger(new Handler(Looper.getMainLooper(), q -> { try { String p = q.getData().getString("p"); if (p != null) { if (!ya[0]) parte.da(new JSONObject(p)); return true; } r[0].da(new JSONObject(q.getData().getString("r"))); } catch (Exception e) { r[0].da(error("Respuesta ilegible.")); } return true; }));
                 alli.send(m);
             } catch (Exception e) { r[0].da(error("No se pudo abrir el navegador del gimnasio.")); }
         };

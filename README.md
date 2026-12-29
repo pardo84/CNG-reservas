@@ -18,7 +18,7 @@ Necesita que el repositorio sea público y dos secretos en **Settings → Secret
 | T − 80 s | Entra en la web con cada socio, cada uno en un navegador separado |
 | T − 80 s | Mide el reloj del gimnasio, que es el que abre el plazo, y cuánto tarda el viaje hasta su web |
 | T − 20 s | Vuelve a pedir el calendario y localiza la clase |
-| T − 12 s | Ensaya: pulsa la clase sin reservar. Si la web ya enseña «Reservar», lo deja a la vista |
+| T − 12 s | Ensaya: pulsa la clase sin reservar, y manda un aviso con cómo ha ido. Si la web ya enseña «Reservar», lo deja a la vista |
 | T − 4 y − 1,5 s | Mantiene la conexión abierta |
 | T | Suelta la reserva para que llegue justo cuando el reloj del gimnasio marca la hora. Es una sola petición, la misma que hace el botón «Reservar» de la web, sin abrir antes la clase. Si la web no la acepta así, abre la clase y pulsa «Reservar». Si dice que aún no es la hora, repite durante 8 s |
 | Después | Comprueba en «Mis reservas» que está y avisa. Nunca dice «reservada» sin comprobarlo |
@@ -40,4 +40,4 @@ node tests/motor.test.mjs
 node tests/pantallas.test.mjs
 ```
 
-En un emulador, con la pantalla apagada: `node tests/servidor.mjs 8123`, compilar con `GYM_BASE=http://10.0.2.2:8123` y `node tests/emulador.mjs regla|horas|manual|perdida`.
+En un emulador, con la pantalla apagada: `node tests/servidor.mjs 8123`, compilar con `GYM_BASE=http://10.0.2.2:8123` y `node tests/emulador.mjs regla|horas|avisos|manual|perdida`.

@@ -1,6 +1,6 @@
 // Prueba de verdad en un Android (emulador) contra la web simulada, con la pantalla apagada y el móvil en reposo.
-// Antes: node tests/servidor.mjs 8123, y la APK compilada con GYM_BASE=http://10.0.2.2:8123.   node tests/emulador.mjs regla|horas|manual|perdida
-import { execFileSync } from 'node:child_process'; import dgram from 'node:dgram'; import assert from 'node:assert/strict';
+// Antes: node tests/servidor.mjs 8123, y la APK compilada con GYM_BASE=http://10.0.2.2:8123.   node tests/emulador.mjs regla|horas|avisos|manual|perdida
+import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import dgram from 'node:dgram'; import assert from 'node:assert/strict';
 const ADB = process.env.ADB || 'adb', PK = 'app.reservasgym', adb = (...a) => execFileSync(ADB, a, { encoding: 'utf8', timeout: 30000 }).trim(), sh = (...a) => adb('shell', ...a), duerme = ms => new Promise(r => setTimeout(r, ms));
 const web = async r => (await fetch(`http://127.0.0.1:${process.env.CONTROL || 8124}` + r)).json();
 // La app usa la hora de Internet: para comparar hay que saber cuánto se desvía la de este PC
@@ -42,6 +42,15 @@ const ids = [await socio('ana'), await socio('bruno')], df = await desfase();
 const T = Math.ceil((Date.now() + df + (process.argv[3] === 'reinicio' ? 160000 : 100000)) / 60000) * 60000, hora = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(T);
 await web('/?abre=' + Math.round(T - df + (process.argv[3] === 'reinicio' ? 700 : +process.env.TARDE || 0))); await js(`haz('ajustes','${hora}',7)`);
 await js(`haz('guardaRegla',JSON.stringify({actividad:'FULL BODY',dia:dow(iso(${T})),inicio:'06:15',socios:${JSON.stringify(ids)},semanal:true,activa:true}))`);
+// Lo que hace sola acaba en un aviso: revisión y resultado, una clase que está y otra que no. Y una reserva a mano si se sale de la app
+if (modo === 'avisos') {
+  try { sh('pm', 'grant', PK, 'android.permission.POST_NOTIFICATIONS'); } catch (e) { } const lee = () => [...sh('dumpsys', 'notification', '--noredact').matchAll(/android\.title=String \((.*?)\)|android\.bigText=String \(([\s\S]*?)\)\r?\n/g)].map(m => m[1] || m[2]).join('\n');
+  await js(`haz('guardaRegla',JSON.stringify({actividad:'YOGA',dia:dow(iso(${T})),inicio:'20:00',socios:['${ids[1]}'],semanal:true,activa:true}))`); await web('/?abre=0');
+  js(`pide('${ids[0]}','reservar',{fecha:suma(iso(Date.now()),2),actividad:'PILATES',inicio:'09:15'}).catch(()=>{});1`); await duerme(150); sh('input', 'keyevent', 'KEYCODE_HOME'); await duerme(9000); const uno = lee(); console.log(uno); assert.match(uno, /¡Reservada! PILATES/);
+  await web('/?abre=' + Math.round(T - df)); ws.close(); await duerme(T - Date.now() - df - 7000); console.log('--- 7 s antes\n' + lee()); await duerme(26000); const fin = lee(); console.log('--- al acabar\n' + fin);
+  assert.match(fin, /La revisión ha encontrado un problema/); assert.match(fin, /ana: todo listo, bruno: todo listo/); assert.match(fin, /YOGA 20:00 · bruno: la clase no aparece/); assert.match(fin, /¡Reservada! FULL BODY/); assert.match(fin, /Reserva sin completar: YOGA/);
+  if (process.argv[3]) { sh('cmd', 'statusbar', 'expand-notifications'); await duerme(2500); fs.writeFileSync(process.argv[3], execFileSync(ADB, ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 })); } console.log('avisos: todo bien'); process.exit();
+}
 // Dos auto-reservas con hora propia, separadas un minuto: la segunda se prepara al acabar la primera. La general es otra
 if (modo === 'horas') {
   const h = t => new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(t); await js(`haz('ajustes','03:33',7)`);

@@ -54,14 +54,15 @@ public class MainActivity extends Activity {
         updater = new Updater(this, web); web.addJavascriptInterface(new Puente(), "AndroidApp"); web.loadUrl("https://" + HOST + "/");
         try { Alarma.programa(this); } catch (Exception e) { android.util.Log.e("RG", "programa", e); }
     }
-    @Override protected void onResume() { super.onResume(); if (updater != null) updater.onResume(); refresca(); }
+    @Override protected void onPause() { super.onPause(); delante = false; }
+    @Override protected void onResume() { super.onResume(); delante = true; if (updater != null) updater.onResume(); refresca(); }
     // Al salir un momento y volver, el navegador sigue listo; pasado un rato se cierra para no gastar
     private final android.os.Handler tarde = new android.os.Handler(android.os.Looper.getMainLooper()); private final Runnable suelta = this::web_suelta;
     @Override protected void onStart() { super.onStart(); tarde.removeCallbacks(suelta); }
     @Override protected void onStop() { super.onStop(); tarde.postDelayed(suelta, 180_000); }
     @Override protected void onDestroy() { tarde.removeCallbacks(suelta); web_suelta(); if (updater != null) updater.cerrar(); super.onDestroy(); }
     private void web_suelta() { for (int i = 0; i < clientes.length; i++) if (clientes[i] != null && pendientes == 0) { clientes[i].suelta(); clientes[i] = null; } }
-    private int pendientes;
+    private int pendientes; private boolean delante;
     @Override public void onBackPressed() { if (web == null) { finish(); return; } web.evaluateJavascript("window.__atras?window.__atras():false", r -> { if (!"true".equals(r)) moveTaskToBack(true); }); }
     @Override public void onRequestPermissionsResult(int q, String[] p, int[] r) { refresca(); if (r.length > 0 && r[0] != PackageManager.PERMISSION_GRANTED && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) avisos(); }
 
@@ -122,6 +123,9 @@ public class MainActivity extends Activity {
                     if (op.equals("reservar")) { String e = r.optString("estado"); r.put("frase", r.has("error") ? r.getString("error") : ReservaService.frase(r)); r.put("bien", e.equals("reservada") || e.equals("ya_reservada"));
                         Almacen.anota(d, r.getBoolean("bien") ? "bien" : "mal", q.getString("actividad") + " · " + q.getString("fecha").substring(8) + "/" + q.getString("fecha").substring(5, 7) + " " + q.getString("inicio"), s.getString("nombre") + ": " + r.getString("frase"), detalle(r)); }
                     return null; });
+                // Si se ha salido de la app antes de que acabe, el resultado llega como aviso
+                if (!delante && op.equals("reservar")) Alarma.avisa(getApplicationContext(), (r.optBoolean("bien") ? "¡Reservada! " : "Reserva sin completar: ") + q.optString("actividad"), s.getString("nombre") + ": " + r.optString("frase"), r.optBoolean("bien"));
+                if (!delante && op.equals("anular")) Alarma.avisa(getApplicationContext(), r.has("error") ? "No se ha anulado la reserva" : "Reserva anulada", q.optString("titulo") + " · " + s.getString("nombre") + (r.has("error") ? ": " + r.getString("error") : ""), !r.has("error"));
             } catch (Exception e) { } responde(n, r); });
         } catch (Exception e) { responde(n, Cliente.error(e.getMessage())); } }); }
 

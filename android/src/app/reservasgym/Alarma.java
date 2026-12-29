@@ -15,7 +15,7 @@ import org.json.JSONObject;
 
 /** Programa el despertar de la siguiente apertura. También al encender el móvil, al actualizar la app y si cambia la hora. */
 public class Alarma extends BroadcastReceiver {
-    static final String RESULTADO = "resultado", MARCHA = "marcha";
+    static final String RESULTADO = "resultado", MARCHA = "marcha", REVISION = "revision";
 
     @Override public void onReceive(Context c, Intent i) { try { programa(c); } catch (Exception e) { Log.e("RG", "alarma", e); } }
 
@@ -68,10 +68,18 @@ public class Alarma extends BroadcastReceiver {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(RESULTADO, "Resultado de las reservas", NotificationManager.IMPORTANCE_HIGH));
         nm.createNotificationChannel(new NotificationChannel(MARCHA, "Reserva en marcha", NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel(REVISION, "Revisión antes de reservar", NotificationManager.IMPORTANCE_DEFAULT));
         return new Notification.Builder(c, canal).setSmallIcon(R.drawable.ic_aviso).setColor(0xFF1F7AE0).setContentIntent(abre(c));
     }
-    static void avisa(Context c, String titulo, String texto, boolean bien) {
-        c.getSystemService(NotificationManager.class).notify((int) (System.currentTimeMillis() & 0xfffffff) + 10,
-            nota(c, RESULTADO).setContentTitle(titulo).setContentText(texto).setStyle(new Notification.BigTextStyle().bigText(texto)).setAutoCancel(true).build());
+    private static android.graphics.Bitmap dibujo(Context c, int cual) {
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888); android.graphics.drawable.Drawable d = c.getDrawable(cual); d.setBounds(0, 0, 256, 256); d.draw(new android.graphics.Canvas(b)); return b;
+    }
+    /** Todo lo que la app hace sola acaba en un aviso, con su dibujo de hecho o de error. */
+    static void avisa(Context c, String titulo, String texto, boolean bien) { avisa(c, RESULTADO, titulo, texto, bien); }
+    static void avisa(Context c, String canal, String titulo, String texto, boolean bien) {
+        // De revisión, solo la última. Cada aviso va en su grupo: si no, Android los junta y esconde los dibujos
+        int id = canal.equals(REVISION) ? 2 : (int) (System.currentTimeMillis() & 0xfffffff) + 10;
+        c.getSystemService(NotificationManager.class).notify(id,
+            nota(c, canal).setGroup("aviso" + id).setSmallIcon(bien ? R.drawable.ic_bien : R.drawable.ic_mal).setLargeIcon(dibujo(c, bien ? R.drawable.ic_hecho : R.drawable.ic_fallo)).setColor(bien ? 0xFF0B9E57 : 0xFFC81E1E).setContentTitle(titulo).setContentText(texto).setStyle(new Notification.BigTextStyle().bigText(texto)).setAutoCancel(true).build());
     }
 }

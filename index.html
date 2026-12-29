@@ -296,9 +296,9 @@ window.__refresca = () => { for (const o of [falloC, falloM]) for (const k in o)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) busca(false); });
 
 function demo() {
-  const D = { socios: [{ id: 'a', nombre: 'Ana', usuario: '12345' }, { id: 'b', nombre: 'Bruno', usuario: '67890' }], ajustes: { hora: '09:15', dias: 7 }, max: 4, permisos: { avisos: true, alarma: true, bateria: false }, reglas: [], historial: [] };
+  const D = { socios: [{ id: 'a', nombre: 'Ana', usuario: '12345' }, { id: 'b', nombre: 'Bruno', usuario: '67890' }], ajustes: { hora: '09:10', dias: 7 }, max: 4, permisos: { avisos: true, alarma: true, bateria: false }, reglas: [], historial: [] };
   if (location.hash === '#nuevo') D.socios = [];
-  const hoy = iso(Date.now()), man = Date.parse(suma(hoy, 1) + 'T08:15:00Z'), a = f => JSON.stringify({ ok: f === undefined ? true : f }), id = () => Math.random().toString(36).slice(2, 8);
+  const hoy = iso(Date.now()), man = Date.parse(suma(hoy, 1) + 'T08:10:00Z'), a = f => JSON.stringify({ ok: f === undefined ? true : f }), id = () => Math.random().toString(36).slice(2, 8);
   D.reglas.push({ id: 'r1', actividad: 'FULL BODY', dia: dow(suma(hoy, 1)), inicio: '06:15', socios: ['a', 'b'], semanal: true, activa: true, prox: man, fecha: suma(hoy, 8), ultimo: { estado: 'bien', texto: 'Ana: reservada · Bruno: reservada', t: man - 7 * 864e5 } }, { id: 'r2', actividad: 'PILATES', dia: 5, inicio: '18:30', socios: ['a'], semanal: true, activa: false });
   D.historial.push({ t: man - 7 * 864e5, estado: 'bien', titulo: 'FULL BODY · 29/12 06:15', texto: 'Ana: reservada · Bruno: reservada', detalle: ['Reloj del móvil corregido en −182 ms', '— Ana', 'T−74210 ms · abriendo la web', 'T+1 ms · reservada (salió en +0 ms, abrir 61 ms, «Reservar» pulsado)'] });
   const C = [['FULL BODY', '06:15', '07:00', 'SALA 2', 20, 20], ['PILATES', '09:15', '10:00', 'SALA 3', 11, 18], ['AQUAGYM', '10:30', '11:15', 'PISCINA PETITA', 3, 25], ['CICLO INDOOR', '18:30', '19:15', 'SALA 4', 24, 30], ['HATHA IOGA', '23:30', '23:55', 'SALA 1', 8, 16]];
