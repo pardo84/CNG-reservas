@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
     final class Puente {
         @JavascriptInterface public String estado() { return da(() -> Almacen.con(MainActivity.this, d -> {
             JSONObject r = new JSONObject(d.toString()); JSONArray s = r.getJSONArray("socios"); for (int i = 0; i < s.length(); i++) s.getJSONObject(i).remove("clave");
-            return r.put("max", Almacen.MAX_SOCIOS).put("ahora", System.currentTimeMillis()).put("permisos", new JSONObject().put("avisos", getSystemService(NotificationManager.class).areNotificationsEnabled()).put("alarma", Alarma.exacta(MainActivity.this)).put("bateria", bateria()));
+            return r.put("max", Almacen.MAX_SOCIOS).put("ahora", System.currentTimeMillis()).put("navegador", String.valueOf(WebView.getCurrentWebViewPackage() == null ? "" : WebView.getCurrentWebViewPackage().versionName)).put("android", Build.VERSION.RELEASE).put("permisos", new JSONObject().put("avisos", getSystemService(NotificationManager.class).areNotificationsEnabled()).put("alarma", Alarma.exacta(MainActivity.this)).put("bateria", bateria()));
         })); }
 
         /** {id?, nombre, usuario, clave?} */
@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
             JSONObject q = new JSONObject(datos).put("usuario", s.getString("usuario")).put("clave", Secreto.descifra(s.getString("clave"))); int h = s.getInt("hueco");
             if (!op.matches("probar|clases|reservas|anular|reservar")) throw new Exception("Orden desconocida");
             if (clientes[h] == null) clientes[h] = new Cliente(getApplicationContext(), h); pendientes++;
-            clientes[h].pide(op, q, 60_000, r -> { pendientes--; try {
+            clientes[h].pide(op, q, 90_000, r -> { pendientes--; try {
                 boolean clave = SesionGym.CLAVE.equals(r.optString("error"));
                 Almacen.con(MainActivity.this, d -> { JSONObject x = Almacen.busca(d.getJSONArray("socios"), socio); if (x != null) { if (clave) x.put("fallo", true); else if (!r.has("error")) x.remove("fallo"); }
                     if (op.equals("anular")) Almacen.anota(d, r.has("error") ? "mal" : "info", "Anular · " + q.optString("titulo"), s.getString("nombre") + ": " + (r.has("error") ? r.getString("error") : "anulada"), null);

@@ -46,13 +46,15 @@ public class SesionGym extends Service {
 
     private static boolean preparado;
     private final int hueco; private final Handler h = new Handler(Looper.getMainLooper());
+    /** Solo en pruebas: porcentaje de respuestas que se pierden, como hace Android a veces al cambiar de página. */
+    private int pierde;
     String base, motor; private Pagina normal; private final List<Pagina> abiertas = new ArrayList<>();
     SesionGym(int hueco) { this.hueco = hueco; }
 
     @Override public void onCreate() {
         super.onCreate();
         if (!preparado) { WebView.setDataDirectorySuffix("socio" + hueco); preparado = true; }
-        base = getString(R.string.gym_base);
+        base = getString(R.string.gym_base); if (getResources().getBoolean(R.bool.prueba)) pierde = getResources().getInteger(R.integer.pierde);
         try (InputStream in = getAssets().open("reserva.js")) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); motor = o.toString("UTF-8"); }
         catch (Exception e) { motor = ""; }
     }
@@ -71,8 +73,10 @@ public class SesionGym extends Service {
     }
     private void hazla(String op, String datos, Messenger a, Runnable libre) {
         boolean[] ya = { false };
-        Ok fin = r -> { if (ya[0]) return; ya[0] = true; libre.run(); Message q = Message.obtain(); Bundle b = new Bundle(); b.putString("r", String.valueOf(r)); q.setData(b); a.send(q); };
+        Ok fin = r -> { if (ya[0]) return; ya[0] = true; h.removeCallbacksAndMessages(ya); libre.run(); Message q = Message.obtain(); Bundle b = new Bundle(); b.putString("r", String.valueOf(r)); q.setData(b); a.send(q); };
         Mal mal = t -> { try { fin.va(new JSONObject().put("error", t)); } catch (Exception e) { } };
+        // Nada se queda esperando para siempre: se dice en qué paso se paró y la próxima vez se empieza con una página nueva
+        if (!op.equals("carrera")) h.postAtTime(() -> { String p = normal == null ? "empezar" : normal.donde; if (normal != null) { normal.cierra(); normal = null; } mal.va("La web del gimnasio se ha quedado parada al " + p + ". Vuelve a probar."); }, ya, android.os.SystemClock.uptimeMillis() + 75000);
         try {
             JSONObject d = new JSONObject(datos);
             Hecho sigue = () -> { switch (op) {
@@ -155,6 +159,7 @@ public class SesionGym extends Service {
                 espera(); });
         }
         void espera() {
+            p.paciencia = 400;
             if (rel() < -4000) en(-4000, () -> p.js("__rg.calienta()", r -> { }, m -> { }));
             if (rel() < -1500) en(-1500, () -> p.js("__rg.calienta()&&__rg.sinAnimacion()", r -> { }, m -> { }));
             en(-40, () -> { while (rel() < 0) SystemClock.sleep(1); lanza(); });
@@ -167,7 +172,7 @@ public class SesionGym extends Service {
             p.intento(q, r -> {
                 String e = r.optString("estado"); long c = r.optLong("clicReservar");
                 apunta(e + " (salió en +" + ini + " ms" + (r.has("abre") ? ", abrir " + r.optLong("abre") + " ms" : "") + (c > 0 ? ", «Reservar» pulsado" : "") + ")" + (r.has("aviso") ? " «" + r.optString("aviso") + "»" : ""));
-                boolean otra = e.equals("cerrada") || e.equals("no_encontrada") || e.equals("sin_respuesta") || e.equals("no_reservable") || e.equals("aviso") || e.equals("error");
+                boolean otra = e.equals("cerrada") || e.equals("no_encontrada") || e.equals("sin_respuesta") || e.equals("no_reservable") || e.equals("aviso") || e.equals("error") || e.equals("sin_intento");
                 // Tras pulsar «Reservar» no se repite a ciegas, salvo que la web haya dicho claramente que no era la hora
                 if (!otra || c > 0 && !e.equals("cerrada") || rel() > VENTANA) { cierra(r); return; }
                 perdida = e.equals("no_encontrada") ? perdida + 1 : 0; long a = SystemClock.elapsedRealtime();
@@ -180,7 +185,7 @@ public class SesionGym extends Service {
         void cierra(JSONObject r) throws Exception {
             String e = r.optString("estado");
             if (e.equals("simulacro") || e.equals("edad") || d.optBoolean("simulacro")) { acaba(r); return; }
-            p.confirma(d, k, r, x -> acaba((JSONObject) x));
+            p.paciencia = 2000; p.confirma(d, k, r, x -> acaba((JSONObject) x));
         }
         JSONObject estado(String e, String m) { try { return new JSONObject().put("estado", e).put("aviso", String.valueOf(m)); } catch (Exception x) { return new JSONObject(); } }
         void acaba(JSONObject r) { try { r.put("pasos", pasos); fin.va(r); } catch (Exception e) { } p.cierra(); suelta(); }
@@ -190,7 +195,7 @@ public class SesionGym extends Service {
 
     // ----- Una pestaña -----
     final class Pagina {
-        final WebView w = new WebView(SesionGym.this); boolean muerta; long usada; int turno;
+        final WebView w = new WebView(SesionGym.this); boolean muerta; long usada, paciencia = 2000; String donde = "empezar";
 
         Pagina() {
             abiertas.add(this);
@@ -211,18 +216,26 @@ public class SesionGym extends Service {
         void cierra() { if (muerta) return; muerta = true; abiertas.remove(this); w.destroy(); }
 
         /** Pregunta algo a la página. Si aún no tiene el motor, se lo pone y repite. */
-        void js(String expr, Ok ok, Mal mal) { js(expr, ok, mal, true); }
-        private void js(String expr, Ok ok, Mal mal, boolean repite) {
+        void js(String expr, Ok ok, Mal mal) { js(expr, ok, mal, 3); }
+        /** Si la página cambia mientras se le pregunta, Android puede no contestar nunca. Entonces se repite: lo que se pide así se puede repetir sin peligro. */
+        private void js(String expr, Ok ok, Mal mal, int veces) { una(expr, ok, m -> { if (m.equals(PERDIDA) && veces > 1) js(expr, ok, mal, veces - 1); else mal.va(m); }, true); }
+        static final String PERDIDA = "La página no contesta.";
+        void evalua(String s, android.webkit.ValueCallback<String> ok, Mal mal) {
             if (muerta) { mal.va("Android ha cerrado el navegador."); return; }
-            w.evaluateJavascript("(()=>{if(!window.__rg)return '!';try{return JSON.stringify({r:" + expr + "})}catch(e){return JSON.stringify({e:String(e)})}})()", s -> {
+            boolean[] ya = { false }; Runnable tarde = () -> { if (!ya[0]) { ya[0] = true; mal.va(PERDIDA); } };
+            h.postDelayed(tarde, paciencia);
+            w.evaluateJavascript(s, r -> { if (ya[0] || pierde > 0 && Math.random() * 100 < pierde) return; ya[0] = true; h.removeCallbacks(tarde); ok.onReceiveValue(r); });
+        }
+        private void una(String expr, Ok ok, Mal mal, boolean repite) {
+            evalua("(()=>{if(!window.__rg)return '!';try{return JSON.stringify({r:" + expr + "})}catch(e){return JSON.stringify({e:String(e)})}})()", s -> {
                 try {
                     Object v = new JSONTokener(s).nextValue();
-                    if ("!".equals(v) && repite) { w.evaluateJavascript(motor, x -> js(expr, ok, mal, false)); return; }
+                    if ("!".equals(v) && repite) { evalua(motor, x -> una(expr, ok, mal, false), mal); return; }
                     if (!(v instanceof String) || "!".equals(v)) { mal.va("La página no responde."); return; }
                     JSONObject o = new JSONObject((String) v);
                     if (o.has("e")) mal.va(o.getString("e")); else ok.va(o.opt("r"));
                 } catch (Exception e) { mal.va(String.valueOf(e.getMessage())); }
-            });
+            }, mal);
         }
         /** Repite la pregunta hasta que la respuesta valga. */
         void hasta(String expr, Vale vale, long ms, long cada, Ok ok, Mal mal, String motivo) {
@@ -233,8 +246,13 @@ public class SesionGym extends Service {
         }
         static final String LENTA = "La web del gimnasio no responde. Prueba más tarde.";
         /** Tras pulsar algo que cambia de página, espera a la nueva y dice en qué estado ha quedado. */
-        void nueva(Ok ok, Mal mal) { hasta("window.__viejo?null:__rg.estado()", x -> x instanceof JSONObject && ((JSONObject) x).optBoolean("listo") && ((JSONObject) x).optString("ruta").startsWith("/cat"), 15000, 40, ok, mal, LENTA); }
-        void abre(String ruta, Ok ok, Mal mal) { w.evaluateJavascript("window.__viejo=1", x -> { if (muerta) { mal.va("Android ha cerrado el navegador."); return; } w.loadUrl(base + ruta); nueva(ok, mal); }); }
+        void nueva(Ok ok, Mal mal) { hasta("window.__viejo?null:__rg.estado()", x -> x instanceof JSONObject && ((JSONObject) x).optBoolean("listo") && ((JSONObject) x).optString("ruta").startsWith("/cat"), 20000, 40, ok, mal, LENTA); }
+        void abre(String ruta, Ok ok, Mal mal) { abre(ruta, ok, mal, 3); }
+        private void abre(String ruta, Ok ok, Mal mal, int veces) {
+            donde = "abrir " + (ruta.contains("meves") ? "«Mis reservas»" : ruta.contains("anular") ? "la anulación" : "la página de reservas");
+            Runnable va = () -> { if (muerta) { mal.va("Android ha cerrado el navegador."); return; } w.loadUrl(base + ruta); nueva(ok, mal); };
+            evalua("window.__viejo=1", x -> va.run(), m -> { if (veces > 1 && !muerta) abre(ruta, ok, mal, veces - 1); else va.run(); });
+        }
 
         /** Deja la página en «Reserves» con la sesión comprobada contra el servidor. */
         void entra(JSONObject d, Hecho ok, Mal mal) {
@@ -243,16 +261,23 @@ public class SesionGym extends Service {
                 if (((JSONObject) e).optBoolean("dentro")) { ok.va(); return; }
                 if (!mia(Uri.parse(String.valueOf(w.getUrl())))) { mal.va(LENTA); return; }
                 // La contraseña solo se escribe si la página es la del gimnasio
-                js("location.origin===" + JSONObject.quote(base) + "&&(window.__viejo=1)&&__rg.entra(" + c(d, "usuario") + "," + c(d, "clave") + ")", r -> {
+                donde = "enviar el usuario y la contraseña";
+                Lista enviada = dudosa -> nueva(f -> abre("/cat/poliwin/reserves", g -> {
+                    if (((JSONObject) g).optBoolean("dentro")) { CookieManager.getInstance().flush(); ok.va(); }
+                    else mal.va(dudosa == null ? CLAVE : LENTA);
+                }, mal), mal);
+                // Se envía una sola vez: con una contraseña mal escrita, repetir gastaría intentos en la web
+                una("location.origin===" + JSONObject.quote(base) + "&&(window.__viejo=1)&&__rg.entra(" + c(d, "usuario") + "," + c(d, "clave") + ")", r -> {
                     if (!Boolean.TRUE.equals(r)) { mal.va("La página de entrada del gimnasio ha cambiado."); return; }
-                    nueva(f -> abre("/cat/poliwin/reserves", g -> { if (((JSONObject) g).optBoolean("dentro")) { CookieManager.getInstance().flush(); ok.va(); } else mal.va(CLAVE); }, mal), mal);
-                }, mal);
+                    enviada.va(null);
+                }, m -> { if (!m.equals(PERDIDA)) { mal.va(m); return; } try { enviada.va(this); } catch (Exception x) { mal.va(LENTA); } }, true);
             }, mal);
         }
         /** Abre el calendario en la semana de esa fecha. Aprovecha la página si se usó hace poco. */
         void calendario(JSONObject d, String fecha, Lista ok, Mal mal) {
-            Hecho abrir = () -> entra(d, () -> js("(window.__viejo=1)&&__rg.irActividades()", r -> {
+            Hecho abrir = () -> entra(d, () -> js("!!window.__viejo||/groupclasses/.test(location.pathname)||(window.__viejo=1)&&__rg.irActividades()", r -> {
                 if (!Boolean.TRUE.equals(r)) { mal.va("No encuentro «Activitats dirigides» en la web."); return; }
+                donde = "abrir el calendario";
                 hasta("window.__viejo?null:__rg.calendario(" + JSONObject.quote(fecha) + ")", x -> x instanceof JSONObject && ((JSONObject) x).optBoolean("listo"), 15000, 40,
                     x -> semana(fecha, y -> { usada = SystemClock.elapsedRealtime(); ok.va(this); }, mal), mal, LENTA);
             }, mal), mal);
@@ -269,7 +294,9 @@ public class SesionGym extends Service {
         }
         void intento(String q, Uno fin) {
             Mal mal = m -> { try { fin.va(new JSONObject().put("estado", "error").put("aviso", m)); } catch (Exception e) { } };
-            js("__rg.intenta(" + q + ")", r -> { if (r instanceof JSONObject) fin.va((JSONObject) r); else hasta("__rg.mira()", x -> x instanceof JSONObject, 7000, 12, x -> fin.va((JSONObject) x), mal, "Sin respuesta."); }, mal);
+            Runnable mira = () -> hasta("__rg.mira()", x -> x instanceof JSONObject, 7000, 12, x -> fin.va((JSONObject) x), mal, "Sin respuesta.");
+            // Un intento no se repite aunque se pierda la respuesta: se mira cómo va, para no pulsar dos veces
+            una("__rg.intenta(" + q + ")", r -> { if (r instanceof JSONObject) fin.va((JSONObject) r); else mira.run(); }, m -> { if (m.equals(PERDIDA)) mira.run(); else mal.va(m); }, true);
         }
         void lista(JSONObject d, Ok ok, Mal mal) {
             Ok lee = e -> js("__rg.reservas()", ok, mal);

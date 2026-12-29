@@ -11,5 +11,7 @@ try {
   assert.equal(await p.evaluate(() => window.__atras()), true); await p.click('nav >> text=Mis reservas'); await p.waitForSelector('[data-a]'); await foto(p, 'mias'); await p.click('[data-a] >> nth=0'); await foto(p, 'anular'); await p.click('#si'); await p.waitForSelector('text=Reserva anulada'); assert.equal(await p.locator('[data-a]').count(), 1);
   await p.click('nav >> text=Ajustes'); await foto(p, 'ajustes'); await p.click('#perm'); await foto(p, 'permisos'); await p.click('[data-p]'); assert.equal(await p.locator('[data-p]').count(), 0);
   const q = await abre('#nuevo', 320); await foto(q, 'nuevo'); await q.click('#n'); await q.fill('#no', '<b>Eva</b>'); await q.fill('#us', '1'); await q.fill('#cl', 'x'); await foto(q, 'socio'); await q.click('#g'); await q.waitForSelector('text=Batería sin'); assert.equal(await q.locator('b b').count(), 0);
+  await p.evaluate(() => { const v = A.estado; A.estado = () => { const e = JSON.parse(v()); e.ok.socios.forEach(s => { s.fallo = true; }); return JSON.stringify(e); }; const o = A.pide; window.nP = 0; A.pide = (...a) => { window.nP++; o(...a); }; cierra(); clases = {}; mias = {}; yaMias = 0; lee(); ve('clases'); ve('mias'); ve('clases'); });
+  assert.equal(await p.evaluate(() => window.nP), 0); await p.click('#arr'); await p.waitForSelector('#us');
   assert.deepEqual(errores, []); console.log('Pantallas: todo bien');
 } finally { await n.close(); }

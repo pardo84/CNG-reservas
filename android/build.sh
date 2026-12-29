@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compila la APK sin Gradle y le asigna un número de serie, como en «Bajo y piano».
-#   En local:   ANDROID_HOME=/ruta/al/sdk android/build.sh      (GYM_BASE=http://… para la versión de pruebas)
+#   En local:   ANDROID_HOME=/ruta/al/sdk android/build.sh      (GYM_BASE=http://… para la versión de pruebas; PIERDE=10 pierde el 10 % de las respuestas de la página)
 #   En GitHub:  lo lanza .github/workflows/version.yml (BUILD_NUMBER y la clave vienen de allí)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -14,7 +14,7 @@ EXE=""; BAT=""; case "$(uname -s)" in MINGW*|MSYS*) EXE=.exe; BAT=.bat; SEP=";";
 rm -rf build assets && mkdir -p build/classes build/dex build/gen assets res/values
 cat > res/values/generado.xml <<X
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="app_repo" translatable="false">$REPO</string><string name="gym_base" translatable="false">$BASE</string><bool name="prueba">$PRUEBA</bool></resources>
+<resources><string name="app_repo" translatable="false">$REPO</string><string name="gym_base" translatable="false">$BASE</string><bool name="prueba">$PRUEBA</bool><integer name="pierde">${PIERDE:-0}</integer></resources>
 X
 sed "s|<meta name=\"app-version\"[^>]*>|<meta name=\"app-version\" content=\"$VERSION_NAME\" data-serial=\"$SERIAL\" data-code=\"$N\" data-repo=\"$REPO\">|" ../index.html > assets/index.html
 grep -q "data-code=\"$N\"" assets/index.html || { echo "No encuentro la etiqueta app-version en index.html" >&2; exit 1; }
