@@ -127,9 +127,19 @@
 
   // ----- Un intento: clic en la clase → «Reservar» → respuesta -----
   let it = null;
+  // Lo que la web envía al abrir la clase y al confirmar, y cómo es su botón: sirve para poder acortar pasos. No sale del móvil
+  const envios = v => { try { const l = JSON.parse(sessionStorage.getItem('rgEnvios') || '[]'); if (v === undefined) return l; if (v) { l.push(v); sessionStorage.setItem('rgEnvios', JSON.stringify(l.slice(-4))); } else sessionStorage.removeItem('rgEnvios'); } catch (e) {} return []; };
+  function escucha() {
+    if (window.__rgOye) return; window.__rgOye = true;
+    const mira = b => { try { const j = b && (typeof b === 'string' ? new URLSearchParams(b).get('jxncall') : b.get && b.get('jxncall')); if (j) { const q = JSON.parse(j); envios(String(q.name) + ' ' + JSON.stringify(q.args || []).slice(0, 300)); } } catch (e) {} };
+    const f = window.fetch, x = XMLHttpRequest.prototype.send;
+    window.fetch = function (u, o) { mira(o && o.body); return f.apply(this, arguments); };
+    XMLHttpRequest.prototype.send = function (b) { mira(b); return x.apply(this, arguments); };
+  }
+  const boton = b => limpia(b.outerHTML).slice(0, 400);
   // La web puede saltar a otra página al confirmar: la nota de que ya se pulsó «Reservar» tiene que sobrevivir a ese salto
   const nota = v => { try { if (v === undefined) return +sessionStorage.getItem('rgClic') || 0; if (v) sessionStorage.setItem('rgClic', v); else sessionStorage.removeItem('rgClic'); } catch (e) {} return 0; };
-  function acaba(estado, extra) { if (!it || it.fin) return; it.obs.disconnect(); it.fin = Object.assign({ estado, tarjeta: it.tarjeta, abre: it.abre, respuesta: it.respuesta, clic: it.t0, clicReservar: it.t1 || 0 }, extra); cierra(); }
+  function acaba(estado, extra) { if (!it || it.fin) return; it.obs.disconnect(); it.fin = Object.assign({ estado, tarjeta: it.tarjeta, abre: it.abre, respuesta: it.respuesta, clic: it.t0, clicReservar: it.t1 || 0, boton: it.boton, envios: envios() }, extra); cierra(); }
   function paso() {
     if (!it || it.fin) return;
     const ahora = Date.now(), e = edad(), c = condiciones();
@@ -142,7 +152,7 @@
       const t = texto(c);
       if (it.pulsado === t || it.clics >= 2) { if (ahora - it.t1 > it.esperaRespuesta) acaba('enviada'); return; }
       if (!it.fase) it.abre = ahora - it.t0;
-      if (it.simulacro) return acaba('simulacro');
+      it.boton = boton(si); if (it.arma) return espera(si); if (it.simulacro) return acaba('simulacro');
       it.fase = 1; it.pulsado = t; it.clics++; it.t1 = Date.now(); nota(it.t1); si.click(); return;
     }
     if (c && it.fase && HECHA.test(norma(c.innerText))) { deEsta(c); return acaba('reservada'); }
@@ -151,7 +161,7 @@
       const b = botones().find(x => !it.previos.has(x));
       if (b) {
         it.abre = ahora - it.t0;
-        if (it.simulacro) return acaba('simulacro');
+        it.boton = boton(b); if (it.arma) return espera(b); if (it.simulacro) return acaba('simulacro');
         it.fase = 1; it.clics++; it.t1 = Date.now(); nota(it.t1); b.click();
       } else if (ahora - it.t0 > it.esperaAbrir) acaba('sin_respuesta');
       return;
@@ -160,21 +170,29 @@
     if (v && reservada(v) || [...document.querySelectorAll('.modal, #ferreserva')].some(m => abierto(m) && HECHA.test(norma(m.innerText)))) { it.respuesta = ahora - it.t1; return acaba('reservada'); }
     if (ahora - it.t1 > it.esperaRespuesta) acaba('enviada');
   }
+  // Ensayo antes de la hora: si la web ya enseña «Reservar», se deja a la vista sin pulsarlo y a la hora solo falta ese paso
+  function espera(b) { it.obs.disconnect(); it.listo = b; it.fin = { estado: 'armada', abre: it.abre, tarjeta: it.tarjeta, boton: it.boton }; }
+  function pulsa() {
+    const b = it && it.listo; if (!b || !b.isConnected || !visible(b)) return { estado: 'desarmada' };
+    const c = condiciones(); it.listo = null; it.arma = false; it.fin = null; it.fase = 1; it.clics = 1; it.pulsado = c && c.contains(b) ? texto(c) : null; mirando();
+    it.t0 = it.t1 = Date.now(); nota(it.t1); b.click(); return it.fin;
+  }
+  const mirando = () => it.obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
   function intenta(q) {
     if (it && !it.fin) it.obs.disconnect();
-    it = null; nota(0); sinAnimacion(); cierra();
+    it = null; nota(0); sinAnimacion(); cierra(); escucha(); envios(0);
     const c = busca(q);
     if (!c) return { estado: 'no_encontrada', delDia: tarjetas(q.fecha).length };
     if (reservada(c)) return { estado: 'ya_reservada', tarjeta: texto(c).slice(0, 160) };
     // La web le quita la acción a las clases que no se pueden reservar: pulsarla sería esperar para nada
     if (c.hasAttribute('onclick') && !c.getAttribute('onclick').trim()) { const p = texto(c).replace(TRAMO, ' ').match(/(\d+)\s*\/\s*(\d+)/); return { estado: p && +p[1] >= +p[2] ? 'llena' : 'no_reservable', tarjeta: texto(c).slice(0, 160) }; }
-    it = { q, simulacro: !!q.simulacro, esperaAbrir: q.esperaAbrir || 2500, esperaRespuesta: q.esperaRespuesta || 4000, tarjeta: texto(c).slice(0, 160), previos: new Set(botones()), fase: 0, clics: 0, pulsado: null, t0: 0, fin: null, obs: new MutationObserver(paso) };
-    it.obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    it = { q, simulacro: !!q.simulacro, arma: !!q.arma, esperaAbrir: q.esperaAbrir || 2500, esperaRespuesta: q.esperaRespuesta || 4000, tarjeta: texto(c).slice(0, 160), previos: new Set(botones()), fase: 0, clics: 0, pulsado: null, t0: 0, fin: null, obs: new MutationObserver(paso) };
+    mirando();
     it.t0 = Date.now(); c.click(); paso();
     return it.fin;
   }
   // Sin intento y en una página de entrada: al pulsar la clase, la web ha pedido entrar otra vez
-  const mira = () => { paso(); if (!it && nota()) return { estado: 'enviada', clicReservar: nota() }; return it ? it.fin : { estado: campoUsuario() ? 'sesion' : 'sin_intento' }; };
+  const mira = () => { paso(); if (!it && nota()) return { estado: 'enviada', clicReservar: nota(), envios: envios() }; return it ? it.fin : { estado: campoUsuario() ? 'sesion' : 'sin_intento' }; };
 
   // ----- Mis reservas -----
   const DIA = /(DILLUNS|DIMARTS|DIMECRES|DIJOUS|DIVENDRES|DISSABTE|DIUMENGE)\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i;
@@ -206,6 +224,8 @@
     } catch (e) { throw new Error('red'); } finally { clearTimeout(t); }
   }
   const LEE = {
+    // Qué hora tiene el servidor. Solo dice los segundos: Java pregunta varias veces alrededor del cambio de segundo
+    async hora() { const t = Date.now(), p = performance.now(), r = await fetch('/plantillas/base/carregant.gif', { method: 'HEAD', cache: 'no-store', credentials: 'omit' }); return { t, viaje: performance.now() - p, fecha: Date.parse(r.headers.get('date')) }; },
     // fuera: hay que entrar. forma: la web no contesta como se espera y toca abrir la página
     async semana({ fecha, cual }) {
       if (!cual) { const p = await trae(RAIZ + 'reserves'); if (campoUsuario(p.doc)) return { fuera: true }; cual = (enlace(p.doc).ruta.match(/groupclasses\/[\w-]+\/(\w+)/) || [])[1]; if (!cual) return { forma: true }; }
@@ -223,5 +243,5 @@
 
   // Petición mínima para que la conexión siga abierta
   const calienta = () => { try { fetch('/favicon.ico?_=' + Date.now(), { cache: 'no-store' }).catch(() => {}); } catch (e) {} return true; };
-  window.__rg = { v: 1, estado, entra, irActividades, pideFecha, respondida, calendario, clases, semana, lee, leido, localiza, intenta, mira, reservas, calienta, sinAnimacion };
+  window.__rg = { v: 1, estado, entra, irActividades, pideFecha, respondida, calendario, clases, semana, lee, leido, localiza, intenta, pulsa, mira, reservas, calienta, sinAnimacion };
 })();

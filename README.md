@@ -16,9 +16,11 @@ Necesita que el repositorio sea público y dos secretos en **Settings → Secret
 |---|---|
 | T − 90 s | Android despierta la app con una alarma exacta y corrige el reloj con la hora de Internet |
 | T − 80 s | Entra en la web con cada socio, cada uno en un navegador separado |
+| T − 80 s | Mide el reloj del gimnasio, que es el que abre el plazo, y cuánto tarda el viaje hasta su web |
 | T − 20 s | Vuelve a pedir el calendario y localiza la clase |
+| T − 12 s | Ensaya: pulsa la clase sin reservar. Si la web ya enseña «Reservar», lo deja a la vista |
 | T − 4 y − 1,5 s | Mantiene la conexión abierta |
-| T | Pulsa la clase y «Reservar» en cuanto aparece. Si la web dice que aún no es la hora, repite durante 8 s |
+| T | Suelta la petición para que llegue justo cuando el reloj del gimnasio marca la hora: pulsa el «Reservar» que ya estaba a la vista o, si no, la clase y «Reservar». Si la web dice que aún no es la hora, repite durante 8 s |
 | Después | Comprueba en «Mis reservas» que está y avisa. Nunca dice «reservada» sin comprobarlo |
 
 Las contraseñas se cifran con el almacén seguro de Android, no salen en las copias de seguridad y solo se escriben en la web del gimnasio.

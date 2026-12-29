@@ -1,7 +1,7 @@
 // Imita lo que la app usa de la web del gimnasio. Todos los datos son inventados.
 import http from 'node:http';
-export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, conflicto = false, muda = false, ventana = 'condicions', resultado = false, salta = false, cal = 0 } = {}) {
-  const S = { abre, latencia, animada, plenas, conflicto, muda, ventana, resultado, salta, cal, sesiones: new Map(), reservas: [], registro: [], caduca() { this.sesiones.clear(); }, n: 100 };
+export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, conflicto = false, muda = false, ventana = 'condicions', resultado = false, salta = false, cal = 0, reloj = 0 } = {}) {
+  const S = { abre, latencia, animada, plenas, conflicto, muda, ventana, resultado, salta, cal, reloj, sesiones: new Map(), reservas: [], registro: [], caduca() { this.sesiones.clear(); }, n: 100 };
   const pag = (cuerpo, js = '') => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>.modal{display:none;position:fixed;top:0;background:#fff}.fade{transition:opacity .15s}.day{display:inline-block}.floating-box{display:none}</style></head><body><script>${js}</script>${cuerpo}</body></html>`;
   const entrada = err => pag(`<form method="post" class="form-signin" action="/cat"><input id="otro"></form><form method="post" action="" id="formEditar">${err ? `<div class="alert-danger">${err}</div>` : ''}<input id="myusername" name="myusername"><input type="password" id="mypassword" name="mypassword"><input type="checkbox" id="recordar" name="recordar"><input type="submit" value="Entrar"></form>`);
   const DIAS = ['DIUMENGE', 'DILLUNS', 'DIMARTS', 'DIMECRES', 'DIJOUS', 'DIVENDRES', 'DISSABTE'];
@@ -13,7 +13,7 @@ export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, 
     return h; };
   const dia = r => (/classes\/(\d{4}-\d\d-\d\d)\//.exec(r) || [])[1] || new Date().toISOString().slice(0, 10);
   const JS = `
-    const llama=(p,f)=>{const x=new XMLHttpRequest();x.open('POST',p);x.onload=()=>x.status===200&&f(JSON.parse(x.responseText));x.send()};
+    const llama=(p,f)=>{const x=new XMLHttpRequest(),y=new URL(p,location.href);x.open('POST',p);x.onload=()=>x.status===200&&f(JSON.parse(x.responseText));x.send(new URLSearchParams({jxncall:JSON.stringify({name:y.pathname,args:[...y.searchParams.values()]})}).toString())};
     let q=null; const m=(id,t,b)=>{const e=document.getElementById(id);if(t){e.querySelector('.t').innerText=t;const k=e.querySelector('.b');if(k)k.innerHTML=b?'<button onclick="'+b+'">Reservar</button><button>Cancel·lar</button>':'<button id="Tancar">Tancar</button>'}
       if(e.classList.contains('fade')){setTimeout(()=>{e.style.display='block';e.classList.add('show')},150)}else{e.style.display='block';e.classList.add('show')}};
     window.jaxon_cambiarFechaCalendario=iso=>llama('/x/semana?f='+iso,()=>{location.replace(location.pathname.replace(/groupclasses\\/.*$/,'groupclasses/'+iso+'/abc123'))});
@@ -25,6 +25,9 @@ export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, 
   const MENU = '<nav><a href="/cat/poliwin/slogin-groupclasses/dataAct/fis999">Reserves fisioteràpia</a><a href="/cat/poliwin/slogin-groupclasses/dataAct/abc123">Reserves activitats dirigides</a></nav>';
   const fade = () => S.animada ? 'fade' : '';
   S.servidor = http.createServer((req, res) => {
+    // Su reloj puede ir adelantado o atrasado, como el de verdad
+    res.sendDate = false; res.setHeader('Date', new Date(Date.now() + S.reloj).toUTCString());
+    if (req.method === 'HEAD') return setTimeout(() => res.end(), 20);
     const u = new URL(req.url, 'http://x'), sid = /(?:^|; )SID=(\w+)/.exec(req.headers.cookie || '')?.[1], quien = S.sesiones.get(sid), t = Date.now();
     let datos = ''; req.on('data', d => datos += d); req.on('end', () => setTimeout(() => {
       const html = (h, c = 200, cab = {}) => { res.writeHead(c, { 'Content-Type': S.latin ? 'text/html; charset=ISO-8859-1' : 'text/html; charset=utf-8', ...cab }); h = Buffer.from(S.latin ? h.replace('charset="utf-8"', 'charset="iso-8859-1"') : h, S.latin ? 'latin1' : 'utf8'); if (S.trozos && h.length > 3000) { res.write(h.subarray(0, S.trozos)); setTimeout(() => res.end(h.subarray(S.trozos)), 400); } else res.end(h); };
@@ -49,8 +52,8 @@ export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, 
       if (u.pathname === '/x/semana') return json({});
       const f = u.searchParams.get('f'), n = u.searchParams.get('n'), a = u.searchParams.get('a');
       if (u.pathname === '/x/abre' || u.pathname === '/x/reserva') {
-        const abierta = t >= S.abre; S.registro.push({ q: u.pathname.slice(3), t, u: quien, abierta, f, n, a });
-        if (!abierta) return json({ t: "Fora d'horari: encara no es pot reservar" });
+        const abierta = t + S.reloj >= S.abre; S.registro.push({ q: u.pathname.slice(3), t, u: quien, abierta, f, n, a });
+        if (!abierta && !(S.previa && u.pathname === '/x/abre')) return json({ t: "Fora d'horari: encara no es pot reservar" });
         if (S.plenas) return json({ t: 'La classe és plena' });
         if (S.conflicto) return json({ t: 'Ja tens una altra reserva en aquesta franja' });
         if (u.pathname === '/x/reserva') S.reservas.push({ id: ++S.n, u: quien, f, n, a });

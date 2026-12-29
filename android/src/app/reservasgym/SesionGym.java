@@ -194,10 +194,12 @@ public class SesionGym extends Service {
     }
 
     private final class Corredor {
-        static final long VENTANA = 8000, REFRESCO = 1200, PAUSA = 60;
+        static final long VENTANA = 8000, REFRESCO = 1200, PAUSA = 60, PASO = 900;
         final JSONObject d, k; final Ok fin; final long T; final String q, fecha; Pagina p = new Pagina(); Runnable despues; final JSONArray pasos = new JSONArray();
         long refresco; int perdida; boolean lanzado;
         Corredor(JSONObject d, JSONObject k, Ok fin) throws Exception { this.d = d; this.k = k; this.fin = fin; T = d.getLong("T"); fecha = k.getString("fecha"); q = consulta(d, k); }
+        /** Cuándo hay que soltar la petición para que llegue al gimnasio cuando su reloj dé la hora. Sin medida, a la hora exacta. */
+        long tiro; boolean medido;
 
         long rel() { return SystemClock.elapsedRealtime() - T; }
         void apunta(String s) { pasos.put("T" + (rel() >= 0 ? "+" : "−") + Math.abs(rel()) + " ms · " + s); Log.i("RG", hueco + " " + rel() + " " + s); }
@@ -206,8 +208,31 @@ public class SesionGym extends Service {
         void prepara() {
             if (p.muerta) p = new Pagina();
             apunta("abriendo la web");
-            try { p.calendario(d, fecha, x -> { apunta("sesión y calendario listos"); suelta(); fija(); }, m -> { apunta(m); if (m.equals(CLAVE)) acaba(estado("clave", m)); else if (rel() < -15000) h.postDelayed(this::prepara, 3000); else acaba(estado("error", m)); }); }
+            try { p.calendario(d, fecha, x -> { apunta("sesión y calendario listos"); suelta(); mide(); }, m -> { apunta(m); if (m.equals(CLAVE)) acaba(estado("clave", m)); else if (rel() < -15000) h.postDelayed(this::prepara, 3000); else acaba(estado("error", m)); }); }
             catch (Exception e) { acaba(estado("error", e.getMessage())); }
+        }
+        // ----- El reloj que manda es el del gimnasio, y no va en hora. Se busca el instante en que cambia de segundo -----
+        double lo = -1e12, hi = 1e12, viaje = 1e9; int medidas;
+        void mide() {
+            if (medidas >= 18 || medidas >= 5 && hi - lo < 14 || rel() > -26000) { apunta_reloj(); fija(); return; }
+            // Las primeras son para saber cuánto tarda el viaje; las demás, para llegar justo en el cambio de segundo que se supone
+            double o = (lo + hi) / 2; long falta = medidas < 4 || lo < -1e11 ? 0 : (long) (((1000 - (System.currentTimeMillis() + viaje / 2 + o) % 1000) % 1000 + 1000) % 1000); int n = ++medidas;
+            Mal sigue = m -> { if (rel() > -26000) mide(); else h.postDelayed(this::mide, 200); };
+            h.postDelayed(() -> p.js("__rg.lee(" + n + ",'hora')", x -> p.hasta("__rg.leido(" + n + ")", z -> z instanceof JSONObject, 3000, 15, z -> {
+                JSONObject r = (JSONObject) z; double v = r.optDouble("viaje", 0), f = r.optDouble("fecha", 0);
+                if (v > 0 && f > 0) { viaje = Math.min(viaje, v);
+                    // Un viaje más lento de lo normal no dice a qué hora llegó
+                    if (n > 2 && v <= viaje * 1.5 + 10) { double c = r.optDouble("t") + v / 2; lo = Math.max(lo, f - c); hi = Math.min(hi, f + 1000 - c); } }
+                mide(); }, sigue, ""), sigue), falta);
+        }
+        void apunta_reloj() {
+            double ancho = Math.abs(hi - lo), o = (lo + hi) / 2;
+            if (lo < -1e11 || ancho > 300) { apunta("reloj del gimnasio sin medir: se usa la hora exacta"); return; }
+            // Desde ahora mismo, cuánto falta para que su reloj marque la apertura
+            long suya = SystemClock.elapsedRealtime() + Math.round(d.optLong("apertura") - (System.currentTimeMillis() + o)) - T;
+            if (suya < -8000 || suya > 40000) { apunta("el reloj del gimnasio marca algo raro (" + suya + " ms): se usa la hora exacta"); return; }
+            tiro = suya - Math.round(viaje / 2) + Math.min(60, Math.round(ancho / 2) + 12); medido = true;
+            apunta("el reloj del gimnasio va " + Math.abs(suya) + " ms " + (suya >= 0 ? "atrasado" : "adelantado") + " (±" + Math.round(ancho / 2) + "), viaje de " + Math.round(viaje) + " ms: la petición saldrá en T" + (tiro >= 0 ? "+" : "−") + Math.abs(tiro) + " ms");
         }
         // Veinte segundos antes vuelve a pedir la semana y comprueba que la clase está
         void fija() {
@@ -215,35 +240,52 @@ public class SesionGym extends Service {
                 recarga(() -> p.js("__rg.localiza(" + q + ")", r -> apunta(((JSONObject) r).optBoolean("hay") ? "clase localizada: " + ((JSONObject) r).optString("texto") : "la clase aún no sale en el calendario"), m -> { }));
                 espera(); });
         }
-        boolean cargando;
+        boolean cargando, ensayando, armada;
+        /** Doce segundos antes pulsa la clase, sin reservar. Así se ve si la sesión vale y si la web ya enseña «Reservar» antes de la hora. */
+        void ensaya() {
+            if (cargando) { if (rel() < tiro - 6000) h.postDelayed(this::ensaya, 100); return; }
+            if (rel() > tiro - 5000) return;
+            ensayando = true;
+            p.intento(q.substring(0, q.length() - 1) + ",\"arma\":true}", r -> {
+                ensayando = false; String e = r.optString("estado"); armada = e.equals("armada");
+                apunta("ensayo: " + (armada ? "la web ya enseña «Reservar», queda a falta de pulsarlo (abrir " + r.optLong("abre") + " ms)" : e + (r.has("abre") ? ", contesta en " + r.optLong("abre") + " ms" : "") + (r.has("aviso") ? " «" + r.optString("aviso") + "»" : "")));
+                if (e.equals("sesion") && rel() < tiro - 6000) recarga(this::ensaya);
+            });
+        }
         /** Trae el calendario otra vez. Son unos dos segundos: mientras dura, no se intenta nada. */
         void recarga(Runnable luego) { cargando = true; p.usada = 0; p.calendario(d, fecha, x -> { cargando = false; luego.run(); }, m -> { cargando = false; apunta(m); luego.run(); }); }
         void espera() {
+            en(tiro - 12000, this::ensaya);
             en(-3000, () -> p.paciencia = 400);
-            if (rel() < -4000) en(-4000, () -> p.js("__rg.calienta()", r -> { }, m -> { }));
-            if (rel() < -1500) en(-1500, () -> p.js("__rg.calienta()&&__rg.sinAnimacion()", r -> { }, m -> { }));
-            en(-40, () -> { while (rel() < 0) SystemClock.sleep(1); lanza(); });
+            if (rel() < tiro - 4000) en(tiro - 4000, () -> p.js("__rg.calienta()", r -> { }, m -> { }));
+            if (rel() < tiro - 1500) en(tiro - 1500, () -> p.js("__rg.calienta()&&__rg.sinAnimacion()", r -> { }, m -> { }));
+            // Si su reloj va muy atrasado también se prueba a la hora exacta, siempre que dé tiempo a volver antes del momento bueno
+            long antes = tiro > PASO ? 0 : tiro; en(antes - 40, () -> { hasta(antes); lanza(); });
         }
         void en(long cuando, Runnable r) { h.postDelayed(r, Math.max(0, cuando - rel())); }
 
+        void hasta(long cuando) { while (rel() < cuando - 2) SystemClock.sleep(1); while (rel() < cuando) { } }
         void lanza() {
-            if (cargando && rel() < 20000) { h.postDelayed(this::lanza, 15); return; }
+            // Que un intento a destiempo no tenga ocupada la sesión justo cuando se abre
+            long f = tiro - rel(); if (medido && f > 0 && f <= PASO) { if (f > 25) { h.postDelayed(this::lanza, f - 20); return; } hasta(tiro); }
+            if ((cargando || ensayando) && rel() < 20000 + tiro) { h.postDelayed(this::lanza, 15); return; }
             if (!lanzado) { lanzado = true; refresco = SystemClock.elapsedRealtime(); }
-            long ini = rel();
-            p.intento(q, r -> {
+            long ini = rel(); boolean ya = armada && !d.optBoolean("simulacro"); armada = false;
+            p.intento(ya ? null : q, r -> {
                 String e = r.optString("estado"); long c = r.optLong("clicReservar");
                 apunta(e + " (salió en +" + ini + " ms" + (r.has("abre") ? ", abrir " + r.optLong("abre") + " ms" : "") + (c > 0 ? ", «Reservar» pulsado" : "") + ")" + (r.has("aviso") ? " «" + r.optString("aviso") + "»" : ""));
+                if (e.equals("desarmada")) { lanza(); return; }
                 // La web ha pedido entrar otra vez: se entra y se sigue, si aún hay tiempo
-                if (e.equals("sesion") && rel() < VENTANA) { recarga(this::lanza); return; }
+                if (e.equals("sesion") && rel() < VENTANA + Math.max(0, tiro)) { recarga(this::lanza); return; }
                 boolean otra = e.equals("cerrada") || e.equals("no_encontrada") || e.equals("sin_respuesta") || e.equals("no_reservable") || e.equals("aviso") || e.equals("error") || e.equals("sin_intento");
                 // Tras pulsar «Reservar» no se repite a ciegas, salvo que la web haya dicho claramente que no era la hora
-                if (!otra || c > 0 && !e.equals("cerrada") || rel() > VENTANA) { cierra(r); return; }
+                if (!otra || c > 0 && !e.equals("cerrada") || rel() > VENTANA + Math.max(0, tiro)) { cierra(r); return; }
                 perdida = e.equals("no_encontrada") ? perdida + 1 : 0; long a = SystemClock.elapsedRealtime();
                 // «Aún no es la hora» lo dice el servidor en cada intento: recargar no lo cambia y haría perder dos segundos
-                if (perdida >= 2 || e.equals("sin_intento") || !e.equals("cerrada") && rel() > REFRESCO && a - refresco > REFRESCO) {
+                if (perdida >= 2 || e.equals("sin_intento") || !e.equals("cerrada") && rel() > tiro + REFRESCO && a - refresco > REFRESCO) {
                     apunta("vuelvo a pedir el calendario"); perdida = 0;
                     recarga(() -> { refresco = SystemClock.elapsedRealtime(); lanza(); });
-                } else h.postDelayed(this::lanza, PAUSA);
+                } else if (e.equals("cerrada") && rel() < tiro + 3000) h.post(this::lanza); else h.postDelayed(this::lanza, PAUSA);
             });
         }
         void cierra(JSONObject r) throws Exception {
@@ -370,11 +412,12 @@ public class SesionGym extends Service {
             js("__rg.pideFecha(" + JSONObject.quote(fecha) + ")", r -> { if (!Boolean.TRUE.equals(r)) { mal.va("El calendario no está."); return; }
                 hasta("__rg.calendario(" + JSONObject.quote(fecha) + ")", x -> ((JSONObject) x).optInt("semana") > 0, 8000, 30, ok, m -> { try { ok.va(null); } catch (Exception e) { mal.va(String.valueOf(e.getMessage())); } }, ""); }, mal);
         }
+        /** Sin clase, pulsa el «Reservar» que el ensayo dejó a la vista. */
         void intento(String q, Uno fin) {
             Mal mal = m -> { try { fin.va(new JSONObject().put("estado", "error").put("aviso", m)); } catch (Exception e) { } };
             Runnable mira = () -> hasta("__rg.mira()", x -> x instanceof JSONObject, 12000, 12, x -> fin.va((JSONObject) x), mal, "Sin respuesta.");
             // Un intento no se repite aunque se pierda la respuesta: se mira cómo va, para no pulsar dos veces
-            una("__rg.intenta(" + q + ")", r -> { if (r instanceof JSONObject) fin.va((JSONObject) r); else mira.run(); }, m -> { if (m.equals(PERDIDA)) mira.run(); else mal.va(m); }, true);
+            una(q == null ? "__rg.pulsa()" : "__rg.intenta(" + q + ")", r -> { if (r instanceof JSONObject) fin.va((JSONObject) r); else mira.run(); }, m -> { if (m.equals(PERDIDA)) mira.run(); else mal.va(m); }, true);
         }
         void lista(JSONObject d, Ok ok, Mal mal) {
             Ok lee = e -> js("__rg.reservas()", ok, mal);

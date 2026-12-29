@@ -69,7 +69,7 @@ public class ReservaService extends Service {
                 if (si) { de.add(i); clases.put(new JSONObject().put("fecha", r.getString("fecha")).put("actividad", r.getString("actividad")).put("inicio", r.getString("inicio"))); }
             }
             if (de.isEmpty()) continue;
-            JSONObject d = new JSONObject().put("usuario", socio.getString("usuario")).put("clave", Secreto.descifra(socio.getString("clave"))).put("T", Tel).put("clases", clases).put("simulacro", sim);
+            JSONObject d = new JSONObject().put("usuario", socio.getString("usuario")).put("clave", Secreto.descifra(socio.getString("clave"))).put("T", Tel).put("apertura", T).put("clases", clases).put("simulacro", sim);
             Cliente c = new Cliente(this, socio.getInt("hueco")); clientes.add(c); faltan[0]++;
             salidas.add(() -> c.pide("carrera", d, Math.max(30_000, Tel - SystemClock.elapsedRealtime() + 60_000), r -> {
                 try { JSONArray x = r.optJSONArray("resultados");
@@ -82,6 +82,11 @@ public class ReservaService extends Service {
         for (Runnable r : salidas) r.run();
     }
 
+    /** Lo que envió la web al reservar, para el detalle del historial. */
+    static void tecnico(JSONObject r, JSONArray det) {
+        JSONArray e = r.optJSONArray("envios"); for (int i = 0; e != null && i < e.length(); i++) det.put("Envío: " + e.optString(i));
+        if (!r.optString("boton").isEmpty()) det.put("Botón: " + r.optString("boton"));
+    }
     static String frase(JSONObject r) {
         String a = r.optString("aviso");
         switch (r.optString("estado")) {
@@ -111,6 +116,7 @@ public class ReservaService extends Service {
                     JSONObject r = res[i].getJSONObject(j); String e = r.optString("estado"); if (e.equals("reservada") || e.equals("ya_reservada") || sim && e.equals("simulacro")) bien++; if (e.equals("clave")) claves.add(r.optString("socioId"));
                     if (s.length() > 0) s.append(" · "); s.append(r.optString("socio")).append(": ").append(frase(r));
                     JSONArray p = r.optJSONArray("pasos"); det.put("— " + r.optString("socio")); for (int k = 0; p != null && k < p.length(); k++) det.put(p.getString(k));
+                    tecnico(r, det);
                 }
                 if (res[i].length() == 0) s.append("No tiene ningún socio asignado.");
                 boolean ok = bien > 0 && bien == res[i].length(); String txt = s.toString(), est = ok ? "bien" : "mal", tit = (sim ? "Simulacro · " : "") + t.getString("actividad") + " · " + t.getString("fecha").substring(8) + "/" + t.getString("fecha").substring(5, 7) + " " + t.getString("inicio");

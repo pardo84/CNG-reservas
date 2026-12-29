@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
     private boolean bateria() { return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()); }
     private void avisos() { try { startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())); } catch (Exception e) { } }
 
+    private static JSONArray detalle(JSONObject r) { JSONArray a = new JSONArray(); ReservaService.tecnico(r, a); return a.length() == 0 ? null : a; }
     private interface Hace { Object haz() throws Exception; }
     /** Cada orden devuelve {ok:…} o {error:«…»}. */
     private static String da(Hace f) { try { Object r = f.haz(); return new JSONObject().put("ok", r == null ? true : r).toString(); } catch (Exception e) { return Cliente.error(e.getMessage() == null ? "Algo ha fallado." : e.getMessage()).toString(); } }
@@ -124,7 +125,7 @@ public class MainActivity extends Activity {
                 Almacen.con(MainActivity.this, d -> { JSONObject x = Almacen.busca(d.getJSONArray("socios"), socio); if (x != null) { if (clave) x.put("fallo", true); else if (!r.has("error")) x.remove("fallo"); }
                     if (op.equals("anular")) Almacen.anota(d, r.has("error") ? "mal" : "info", "Anular · " + q.optString("titulo"), s.getString("nombre") + ": " + (r.has("error") ? r.getString("error") : "anulada"), null);
                     if (op.equals("reservar")) { String e = r.optString("estado"); r.put("frase", r.has("error") ? r.getString("error") : ReservaService.frase(r)); r.put("bien", e.equals("reservada") || e.equals("ya_reservada"));
-                        Almacen.anota(d, r.getBoolean("bien") ? "bien" : "mal", q.getString("actividad") + " · " + q.getString("fecha").substring(8) + "/" + q.getString("fecha").substring(5, 7) + " " + q.getString("inicio"), s.getString("nombre") + ": " + r.getString("frase"), null); }
+                        Almacen.anota(d, r.getBoolean("bien") ? "bien" : "mal", q.getString("actividad") + " · " + q.getString("fecha").substring(8) + "/" + q.getString("fecha").substring(5, 7) + " " + q.getString("inicio"), s.getString("nombre") + ": " + r.getString("frase"), detalle(r)); }
                     return null; });
             } catch (Exception e) { } responde(n, r); });
         } catch (Exception e) { responde(n, Cliente.error(e.getMessage())); } }); }

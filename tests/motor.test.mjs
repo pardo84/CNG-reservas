@@ -11,7 +11,8 @@ async function caso(nombre, opc, f) {
   const entra = async (u = 'ana', c = 'clave-' + u) => { await g.goto(B + '/cat/poliwin/reserves'); assert.equal((await rg('estado')).entrada, true); await rg('entra', u, c); };
   const calendario = async () => { await entra(); await hasta(async () => (await rg('estado')).dentro); await rg('irActividades'); await hasta(async () => (await rg('calendario', ISO)).listo); await rg('pideFecha', ISO); await hasta(async () => (await rg('calendario', ISO)).nuevas); };
   const intenta = async q => (await rg('intenta', { fecha: ISO, ...q })) || hasta(() => rg('mira'), 6000);
-  try { await f({ S, g, B, rg, hasta, entra, calendario, intenta }); console.log('bien ', nombre); n++; } finally { await ctx.close(); S.servidor.close(); S.servidor.closeAllConnections(); }
+  const pulsa = async () => (await rg('pulsa')) || hasta(() => rg('mira'), 6000);
+  try { await f({ S, g, B, rg, hasta, entra, calendario, intenta, pulsa }); console.log('bien ', nombre); n++; } finally { await ctx.close(); S.servidor.close(); S.servidor.closeAllConnections(); }
 }
 const FB = { actividad: 'Full Body', inicio: '06:15' };
 try {
@@ -40,6 +41,9 @@ try {
       c.S.caida = true; assert.equal((await lee(4, 'semana', { fecha: ISO, cual: 'abc123' })).error, 'red'); c.S.caida = false;
       await lee(5, 'anula', { id: mis[0].id }); assert.equal((await lee(6, 'reservas')).reservas.length, 0);
       c.S.caduca(); assert.equal((await lee(7, 'semana', { fecha: ISO, cual: 'abc123' })).fuera, true); assert.equal((await lee(8, 'reservas')).fuera, true); })),
+    caso('apunta lo que envía la web, sin tocarlo', {}, async c => { await c.calendario(); const s = await c.intenta({ ...FB, simulacro: true }); assert.match(s.boton, /Reservar/); assert.deepEqual(s.envios, [`/x/abre ["${ISO}","FULL BODY","06:15"]`]); const r = await c.intenta(FB); assert.equal(r.estado, 'enviada'); assert.ok(r.envios.length >= 2); assert.match(r.envios[1], /^\/x\/reserva/); }),
+    ...['condicions', 'ferreserva'].map(ventana => caso('ensayo: deja «Reservar» a la vista y luego solo lo pulsa (' + ventana + ')', { ventana }, async c => { const S = c.S; await c.calendario(); const s = await c.intenta({ ...FB, arma: true }); assert.equal(s.estado, 'armada'); assert.equal(S.reservas.length, 0); S.registro = []; const r = await c.pulsa(); assert.equal(r.estado, 'enviada'); assert.deepEqual(S.registro.filter(x => /abre|reserva/.test(x.q)).map(x => x.q), ['reserva']); assert.equal(S.reservas.length, 1); })),
+    caso('ensayo con el plazo cerrado: no deja nada a medias', { abre: Date.now() + 36e5 }, async c => { const S = c.S; await c.calendario(); assert.equal((await c.intenta({ ...FB, arma: true })).estado, 'cerrada'); assert.equal((await c.pulsa()).estado, 'desarmada'); S.abre = 0; assert.equal((await c.intenta(FB)).estado, 'enviada'); assert.equal(S.reservas.length, 1); }),
     caso('una clase sin acción no hace esperar', { plenas: true }, async c => { c.S.sinAccion = true; await c.calendario(); assert.equal((await c.rg('intenta', { fecha: ISO, ...FB })).estado, 'llena'); }),
     caso('una página a medio cargar no se da por buena', {}, async c => { await c.calendario(); c.S.trozos = 2600; c.g.goto(`${c.B}/cat/poliwin/groupclasses/${ISO}/abc123`, { waitUntil: 'commit' }).catch(() => 0); const v = []; await c.hasta(async () => { const k = await c.rg('calendario', ISO), n = (await c.rg('semana'))[ISO]; if (k.semana) v.push(n && n.length); return v.length > 3; }); assert.ok(v.every(n => n === 4), v.join()); }),
     caso('la web cambia de página tras confirmar', { salta: true }, async c => { await c.calendario(); await c.rg('intenta', { fecha: ISO, ...FB }).catch(() => 0); await c.g.waitForURL('**/mevesreserves/'); const r = await c.hasta(() => c.rg('mira')); assert.equal(r.estado, 'enviada'); assert.ok(r.clicReservar > 0); assert.equal(c.S.reservas.length, 1);
