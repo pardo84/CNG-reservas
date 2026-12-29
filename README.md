@@ -16,7 +16,7 @@ Necesita que el repositorio sea público y dos secretos en **Settings → Secret
 |---|---|
 | T − 90 s | Android despierta la app con una alarma exacta y corrige el reloj con la hora de Internet |
 | T − 80 s | Entra en la web con cada socio, cada uno en un navegador separado |
-| T − 10 s | Vuelve a pedir el calendario y localiza la clase |
+| T − 20 s | Vuelve a pedir el calendario y localiza la clase |
 | T − 4 y − 1,5 s | Mantiene la conexión abierta |
 | T | Pulsa la clase y «Reservar» en cuanto aparece. Si la web dice que aún no es la hora, repite durante 8 s |
 | Después | Comprueba en «Mis reservas» que está y avisa. Nunca dice «reservada» sin comprobarlo |
@@ -27,6 +27,7 @@ Las contraseñas se cifran con el almacén seguro de Android, no salen en las co
 
 - `index.html`: las pantallas. Ábrelo en un navegador para verlas con datos inventados.
 - `motor/reserva.js`: los pasos dentro de la web del gimnasio. Si cambia la web, se arregla aquí.
+  Las clases y «Mis reservas» se leen con una petición suelta, sin abrir la página; reservar sí la abre. Si la lectura suelta no cuadra, se abre la página.
 - `android/`: alarma, servicio, navegadores y actualizador, sin Gradle (`android/build.sh`).
 
 ## Pruebas

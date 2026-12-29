@@ -80,7 +80,14 @@ window.__resp = (n, r) => { const f = espera[n]; delete espera[n]; if (f) f(r); 
 const pide = (socio, op, d = {}) => new Promise((ok, mal) => { const n = ++nPide; espera[n] = r => r.error ? mal(new Error(r.error)) : ok(r); A.pide(n, socio, op, JSON.stringify(d)); });
 const haz = (k, ...a) => { const r = JSON.parse(A[k](...a)); if (r.error) throw new Error(r.error); return r.ok; };
 
-let E = null, vista = 'clases', socio = '', fecha = '', filtro = '', clases = {}, mias = {}, yaMias = 0;
+let E = null, vista = 'clases', socio = '', fecha = '', filtro = '';
+// Lo último que dijo la web se guarda para enseñarlo al momento mientras se vuelve a preguntar. clases: socio|día → {t, l}; mias: socio → {t, l}
+let clases = {}, mias = {}; const FRESCO = 6e4, vaC = {}, falloC = {}, vaM = {}, falloM = {};
+try { const g = JSON.parse(localStorage.getItem('datos')) || {}, h = iso(Date.now()); for (const k in g.clases) if (k.split('|')[1] >= h) clases[k] = g.clases[k]; mias = g.mias || {}; } catch (e) { }
+const guarda = () => { try { localStorage.setItem('datos', JSON.stringify({ clases, mias })); } catch (e) { } };
+const viejo = () => { for (const k in clases) clases[k].t = 0; for (const k in mias) mias[k].t = 0; }, olvida = () => { clases = {}; mias = {}; for (const o of [falloC, falloM]) for (const k in o) delete o[k]; guarda(); };
+const lunes = f => suma(f, -(dow(f) + 6) % 7), esMia = (s, f, c) => !!mias[s] && mias[s].l.some(r => r.fecha === f && r.inicio === c.inicio && (plano(r.actividad).includes(plano(c.nombre)) || plano(c.nombre).includes(plano(r.actividad))));
+const alDia = (t, f, va) => va ? '<p class="suave peq estado" role="status">Actualizando…</p>' : f ? `<div class="aviso"><span>No se ha podido actualizar. ${esc(f.m)} Esto es de las ${hhmm(t)}.</span></div>` : '';
 const lee = () => { E = haz('estado'); if (!E.socios.some(s => s.id === socio)) socio = (E.socios[0] || {}).id || ''; if (!fecha || fecha < iso(Date.now())) fecha = iso(Date.now()); };
 const nombre = id => (E.socios.find(s => s.id === id) || {}).nombre || '';
 const nombres = l => l.map(nombre).filter(Boolean).join(' y ');
@@ -116,49 +123,56 @@ const ataPermisos = () => $$('[data-perm]').forEach(b => b.onclick = fPermisos);
 // ===== Clases =====
 const apertura = f => { const d = suma(f, -E.ajustes.dias); return { d, abierta: d < iso(Date.now()) || d === iso(Date.now()) && hhmm(Date.now()) >= E.ajustes.hora }; };
 const reglaDe = (c, f) => E.reglas.find(r => r.activa && r.dia === dow(f) && r.inicio === c.inicio && plano(r.actividad) === plano(c.nombre));
+let vDias = {};
 function vClases() {
-  const hoy = iso(Date.now()), k = socio + fecha, c = clases[k], n = E.ajustes.dias + 7;
+  const hoy = iso(Date.now()), k = socio + '|' + fecha, sem = socio + '|' + lunes(fecha), g = clases[k], c = g && g.l, n = E.ajustes.dias + 7;
   $('#m').innerHTML = `<header><h1>Clases</h1><button class="icono" id="otra" aria-label="Actualizar las clases">${ico('otra')}</button></header>${avisoPermisos()}
   ${E.socios.length > 1 ? `<div class="fichas" role="group" aria-label="Socio">${E.socios.map(s => `<button class="ficha" data-s="${s.id}" aria-pressed="${s.id === socio}">${esc(s.nombre)}</button>`).join('')}</div>` : ''}
   <div class="fichas" id="dias" role="group" aria-label="Día">${Array.from({ length: n }, (_, i) => suma(hoy, i)).map(f => `<button class="ficha dia" data-f="${f}" aria-pressed="${f === fecha}" aria-label="${larga(f)}"><span>${DC[dow(f)]}</span><b class="num">${+f.slice(8)}</b></button>`).join('')}</div>
   <div id="l"></div>`;
-  ataPermisos(); $('#otra').onclick = () => { clases = {}; vClases(); };
+  ataPermisos(); $('#otra').onclick = () => { carga(socio, fecha); vClases(); };
   $$('[data-s]').forEach(b => b.onclick = () => { socio = b.dataset.s; vClases(); });
   const dias = $('#dias'); $$('[data-f]').forEach(b => b.onclick = () => { fecha = b.dataset.f; const x = dias.scrollLeft; vClases(); $('#dias').scrollLeft = x; });
-  const sel = $('.dia[aria-pressed=true]'); if (sel) dias.scrollLeft = sel.offsetLeft - 100;
+  const sel = $('.dia[aria-pressed=true]'); if (vDias.k === fecha) dias.scrollLeft = vDias.x; else if (sel) dias.scrollLeft = sel.offsetLeft - 100; vDias = { k: fecha, x: dias.scrollLeft }; dias.onscroll = () => { vDias.x = dias.scrollLeft; };
   const l = $('#l'), so = E.socios.find(s => s.id === socio);
   // Con una contraseña rechazada no se insiste: gastaría intentos en la web
   if (so.fallo) { l.innerHTML = `<div class="vacio"><h2>No se puede entrar</h2><p class="suave">La web no acepta el usuario o la contraseña de ${esc(so.nombre)}.</p><button class="btn ppal" id="arr">Corregir los datos</button></div>`; $('#arr').onclick = () => fSocio(so); return; }
-  if (!c) { l.innerHTML = '<div class="carga">Consultando la web del gimnasio…</div>'; carga(k, socio, fecha); return; }
-  if (c.error) { l.innerHTML = `<div class="vacio"><h2>No se han podido cargar</h2><p class="suave">${esc(c.error)}</p><button class="btn" id="r">Volver a probar</button></div>`; $('#r').onclick = () => { delete clases[k]; vClases(); }; return; }
-  if (c === 'ya') { l.innerHTML = '<div class="carga">Consultando la web del gimnasio…</div>'; return; }
+  // Un fallo no se repite solo: hay que tocar «Volver a probar» o actualizar
+  if (!vaC[sem] && !falloC[sem] && (!g || Date.now() - g.t > FRESCO)) carga(socio, fecha);
+  if (!c && vaC[sem]) { l.innerHTML = '<div class="carga">Consultando la web del gimnasio…</div>'; return; }
+  if (!c) { l.innerHTML = `<div class="vacio"><h2>No se han podido cargar</h2><p class="suave">${esc(falloC[sem].m)}</p><button class="btn" id="r">Volver a probar</button></div>`; $('#r').onclick = () => { carga(socio, fecha); vClases(); }; return; }
   const ap = apertura(fecha), min = fecha === hoy ? hhmm(Date.now()) : '', v = c.filter(x => x.inicio >= min);
-  l.innerHTML = `${ap.abierta ? '' : `<p class="suave" style="margin-bottom:10px">El plazo de este día se abre el ${corta(ap.d)} a las ${E.ajustes.hora}.</p>`}` + (v.length ? `<div class="lista">${v.map(x => {
-    const i = c.indexOf(x), r = reglaDe(x, fecha), llena = x.plazas && x.ocupadas >= x.plazas, e = x.reservada ? '<span class="bien peq">Reservada</span>' : r && !ap.abierta ? '<span class="peq" style="color:var(--marca)">Automática</span>' : llena ? '<span class="mal peq">Llena</span>' : x.plazas ? `<span class="suave peq num">${x.plazas - x.ocupadas} libres</span>` : '';
-    return `<button class="fila ${llena && !x.reservada ? 'no' : ''}" data-i="${i}"><span class="hora num">${x.inicio}</span><span class="med"><b>${esc(titulo(x.nombre))}</b><br><span class="suave peq">${esc([titulo(x.sala), x.fin && 'hasta las ' + x.fin].filter(Boolean).join(' · '))}</span></span>${e}</button>`; }).join('')}</div>` : `<div class="vacio"><h2>No hay clases</h2><p class="suave">${fecha === hoy ? 'Ya no quedan clases hoy. Mira otro día.' : 'La web no muestra ninguna este día.'}</p></div>`);
+  l.innerHTML = alDia(g.t, falloC[sem], vaC[sem]) + `${ap.abierta ? '' : `<p class="suave" style="margin-bottom:10px">El plazo de este día se abre el ${corta(ap.d)} a las ${E.ajustes.hora}.</p>`}` + (v.length ? `<div class="lista">${v.map(x => {
+    const i = c.indexOf(x), r = reglaDe(x, fecha), llena = x.plazas && x.ocupadas >= x.plazas, suya = x.reservada || esMia(socio, fecha, x), e = suya ? '<span class="bien peq">Reservada</span>' : r && !ap.abierta ? '<span class="peq" style="color:var(--marca)">Automática</span>' : llena ? '<span class="mal peq">Llena</span>' : x.plazas ? `<span class="suave peq num">${x.plazas - x.ocupadas} libres</span>` : '';
+    return `<button class="fila ${llena && !suya ? 'no' : ''}" data-i="${i}"><span class="hora num">${x.inicio}</span><span class="med"><b>${esc(titulo(x.nombre))}</b><br><span class="suave peq">${esc([titulo(x.sala), x.fin && 'hasta las ' + x.fin].filter(Boolean).join(' · '))}</span></span>${e}</button>`; }).join('')}</div>` : `<div class="vacio"><h2>No hay clases</h2><p class="suave">${fecha === hoy ? 'Ya no quedan clases hoy. Mira otro día.' : 'La web no muestra ninguna este día.'}</p></div>`);
   $$('[data-i]', l).forEach(b => b.onclick = () => hClase(c[+b.dataset.i], fecha));
 }
-async function carga(k, s, f) {
-  clases[k] = 'ya';
-  try { clases[k] = (await pide(s, 'clases', { fecha: f })).clases; } catch (e) { clases[k] = { error: e.message }; }
-  if (vista === 'clases' && k === socio + fecha) vClases();
+// Cada consulta trae la semana entera, así que cambiar de día no vuelve a preguntar
+async function carga(s, f) {
+  const k = s + '|' + lunes(f); if (vaC[k]) return; vaC[k] = true; delete falloC[k];
+  try { const w = (await pide(s, 'clases', { fecha: f })).semana, t = Date.now(); if (!w[f]) w[f] = []; for (const d in w) clases[s + '|' + d] = { t, l: w[d] }; guarda(); if (!mias[s] || t - mias[s].t > 6e5) cargaMias(s); } catch (e) { falloC[k] = { m: e.message }; lee(); }
+  delete vaC[k]; if (vista === 'clases' && s === socio && lunes(f) === lunes(fecha)) vClases();
 }
 const casillas = (sel) => E.socios.length > 1 ? `<div role="group" aria-label="Para quién">${E.socios.map(s => `<label class="opc"><input type="checkbox" name="para" value="${s.id}" ${sel.includes(s.id) ? 'checked' : ''}>${esc(s.nombre)}</label>`).join('')}</div>` : '';
 const marcados = () => E.socios.length > 1 ? $$('[name=para]:checked', H).map(x => x.value) : [E.socios[0].id];
 function hClase(c, f) {
+  const suya = c.reservada || esMia(socio, f, c);
   const ap = apertura(f), r = reglaDe(c, f), llena = c.plazas && c.ocupadas >= c.plazas;
   abre(`<div><h2 id="hT">${esc(titulo(c.nombre))}</h2><p class="suave">${larga(f)}, de ${c.inicio} a ${c.fin}${c.sala ? ' · ' + esc(titulo(c.sala)) : ''}</p></div>${c.plazas ? `<p>${c.ocupadas} de ${c.plazas} plazas ocupadas</p>` : ''}
   ${casillas(r ? r.socios : [socio])}
-  ${c.reservada ? `<p class="bien">Reservada para ${esc(nombre(socio))}.</p>` : ''}
+  ${suya ? `<p class="bien">Reservada para ${esc(nombre(socio))}.</p>` : ''}
   ${ap.abierta ? `<button class="btn ppal ancho" id="ya" ${llena ? 'disabled' : ''}>${llena ? 'Clase llena' : 'Reservar ahora'}</button>` : r ? '' : `<button class="btn ppal ancho" id="una">Reservar el ${corta(ap.d)} a las ${E.ajustes.hora}</button>`}
   ${r ? `<button class="btn ancho" id="ver">Ver la reserva automática</button>` : `<button class="btn ancho" id="sem">Reservar cada ${DIAS[dow(f)]}</button>`}<button class="btn ancho" data-x>Cerrar</button><p id="hM" class="peq" role="status" hidden></p>`);
   const regla = semanal => { const q = marcados(); if (!q.length) return di('Elige para quién es.'); if (prueba(() => haz('guardaRegla', JSON.stringify({ actividad: c.nombre, dia: dow(f), inicio: c.inicio, socios: q, semanal, activa: true }))) === null) return; lee(); cierra(); ve('auto'); di('Reserva automática guardada.'); };
   if ($('#una')) $('#una').onclick = () => regla(false); if ($('#sem')) $('#sem').onclick = () => regla(true); if ($('#ver')) $('#ver').onclick = () => { cierra(); ve('auto'); };
+  // Mientras se lee la hoja, el calendario de verdad se va abriendo: así «Reservar» sale al momento
+  const listo = () => { if ($('#ya') && !llena) marcados().forEach(s => { const so = E.socios.find(x => x.id === s); if (!so.fallo && !(s === socio && suya)) pide(s, 'prepara', { fecha: f }).catch(() => { }); }); };
+  listo(); $$('[name=para]', H).forEach(x => x.onchange = () => { if (x.checked) pide(x.value, 'prepara', { fecha: f }).catch(() => { }); });
   if ($('#ya')) $('#ya').onclick = async () => {
     const q = marcados(); if (!q.length) return di('Elige para quién es.');
     const b = $('#ya'), m = $('#hM'); b.disabled = true; b.textContent = 'Reservando…';
-    const res = await Promise.all(q.map(s => pide(s, 'reservar', { fecha: f, actividad: c.nombre, inicio: c.inicio }).then(r => [s, r.bien, r.frase], e => [s, false, e.message])));
-    clases = {}; mias = {}; yaMias = 0; lee(); const t = res.map(([s, , x]) => `${nombre(s)}: ${x}`).join('. '), ok = res.every(x => x[1]);
+    const res = await Promise.all(q.map(s => pide(s, 'reservar', { fecha: f, actividad: c.nombre, inicio: c.inicio }).then(r => { const t = Date.now(), g = clases[s + '|' + f], x = g && g.l.find(y => y.id === c.id); if (r.reservas) { mias[s] = { t, l: r.reservas }; delete falloM[s]; } if (r.bien && x && !x.reservada) { x.reservada = true; if (r.estado === 'reservada' && x.plazas) x.ocupadas++; } else if (!r.bien && g) g.t = 0; return [s, r.bien, r.frase]; }, e => [s, false, e.message])));
+    guarda(); lee(); const t = res.map(([s, , x]) => `${nombre(s)}: ${x}`).join('. '), ok = res.every(x => x[1]);
     if (H.open && m.isConnected) { if (ok) cierra(); else { m.hidden = false; m.className = 'mal'; m.textContent = t; b.disabled = false; b.textContent = 'Volver a probar'; } }
     di(t); pinta();
   };
@@ -167,20 +181,26 @@ function hClase(c, f) {
 // ===== Mis reservas =====
 function vMias() {
   $('#m').innerHTML = `<header><h1>Mis reservas</h1><button class="icono" id="otra" aria-label="Actualizar las reservas">${ico('otra')}</button></header><div id="l"></div>`;
-  $('#otra').onclick = () => { mias = {}; yaMias = 0; vMias(); };
-  if (Date.now() - yaMias > 6e4) { yaMias = Date.now(); E.socios.forEach(s => { delete mias[s.id]; if (s.fallo) { mias[s.id] = { error: 'La web no acepta su usuario o contraseña. Corrígelos en Ajustes.' }; return; } pide(s.id, 'reservas').then(r => { mias[s.id] = r.reservas; }, e => { mias[s.id] = { error: e.message }; }).then(() => { if (vista === 'mias') vMias(); }); }); }
-  const falla = E.socios.filter(s => mias[s.id] && mias[s.id].error), pend = E.socios.some(s => !mias[s.id]);
-  const todas = E.socios.flatMap(s => Array.isArray(mias[s.id]) ? mias[s.id].map(r => ({ ...r, s: s.id })) : []).sort((a, b) => (a.fecha + a.inicio).localeCompare(b.fecha + b.inicio));
+  $('#otra').onclick = () => { E.socios.forEach(s => { if (!s.fallo) cargaMias(s.id); }); vMias(); };
+  E.socios.forEach(s => { if (!s.fallo && !vaM[s.id] && !falloM[s.id] && !(mias[s.id] && Date.now() - mias[s.id].t < FRESCO)) cargaMias(s.id); });
+  const mal = s => s.fallo ? 'La web no acepta su usuario o contraseña. Corrígelos en Ajustes.' : !vaM[s.id] && falloM[s.id] ? falloM[s.id].m : '', falla = E.socios.filter(mal), pend = E.socios.some(s => vaM[s.id] && !mias[s.id]), otra = E.socios.some(s => vaM[s.id] && mias[s.id]), hoy = iso(Date.now());
+  const todas = E.socios.flatMap(s => mias[s.id] ? mias[s.id].l.map(r => ({ ...r, s: s.id })) : []).filter(r => !r.fecha || r.fecha >= hoy).sort((a, b) => (a.fecha + a.inicio).localeCompare(b.fecha + b.inicio));
   let d = ''; const f = todas.map((r, i) => { const g = r.fecha !== d ? (d = r.fecha, `${i ? '</div>' : ''}<h2 class="grupo">${r.fecha ? larga(r.fecha) : 'Sin fecha'}</h2><div class="lista">`) : ''; return g + `<div class="fila"><span class="hora num">${r.inicio}</span><span class="med"><b>${esc(titulo(r.actividad))}</b><br><span class="suave peq">${esc([E.socios.length > 1 && nombre(r.s), titulo(r.sala)].filter(Boolean).join(' · '))}</span></span><button class="btn corto peligro" data-a="${i}" aria-label="Anular ${esc(titulo(r.actividad))} de ${esc(nombre(r.s))}">Anular</button></div>`; }).join('') + (todas.length ? '</div>' : '');
-  $('#l').innerHTML = falla.map(s => `<div class="aviso"><span><b>${esc(s.nombre)}:</b> ${esc(mias[s.id].error)}</span></div>`).join('') + f + (pend ? '<div class="carga">Consultando la web del gimnasio…</div>' : !todas.length && !falla.length ? '<div class="vacio"><h2>No tienes reservas</h2><p class="suave">Elige una clase y resérvala.</p><button class="btn ppal" id="ir">Ver clases</button></div>' : '');
+  $('#l').innerHTML = falla.map(s => `<div class="aviso"><span><b>${esc(s.nombre)}:</b> ${esc(mal(s))}${mias[s.id] && !s.fallo ? ' Esto es de las ' + hhmm(mias[s.id].t || Date.now()) + '.' : ''}</span></div>`).join('') + (otra && !pend ? alDia(0, 0, true) : '') + f + (pend ? '<div class="carga">Consultando la web del gimnasio…</div>' : !todas.length && !falla.length && !otra ? '<div class="vacio"><h2>No tienes reservas</h2><p class="suave">Elige una clase y resérvala.</p><button class="btn ppal" id="ir">Ver clases</button></div>' : '');
   if ($('#ir')) $('#ir').onclick = () => ve('clases');
   $$('[data-a]').forEach(b => b.onclick = async () => {
     const r = todas[+b.dataset.a], t = `${titulo(r.actividad)} ${corta(r.fecha)} ${r.inicio}`;
     if (!await pregunta('¿Anular esta reserva?', `${t}, ${nombre(r.s)}. La plaza quedará libre para otra persona.`, 'Anular la reserva')) return;
     b.disabled = true; b.textContent = 'Anulando…';
-    try { mias[r.s] = (await pide(r.s, 'anular', { id: r.id, titulo: t })).reservas; clases = {}; di('Reserva anulada.'); } catch (e) { di(e.message); }
+    try { mias[r.s] = { t: Date.now(), l: (await pide(r.s, 'anular', { id: r.id, titulo: t })).reservas }; const g = clases[r.s + '|' + r.fecha]; if (g) { g.t = 0; g.l.forEach(x => { if (x.inicio === r.inicio && plano(r.actividad).includes(plano(x.nombre))) x.reservada = false; }); } guarda(); di('Reserva anulada.'); } catch (e) { di(e.message); }
     lee(); if (vista === 'mias') vMias();
   });
+}
+
+async function cargaMias(s) {
+  if (vaM[s]) return; vaM[s] = true; delete falloM[s];
+  try { mias[s] = { t: Date.now(), l: (await pide(s, 'reservas')).reservas }; guarda(); } catch (e) { falloM[s] = { m: e.message }; lee(); }
+  delete vaM[s]; if (vista === 'mias') vMias(); else if (vista === 'clases' && s === socio) vClases();
 }
 
 // ===== Automáticas =====
@@ -224,10 +244,10 @@ function fSocio(s) {
   <button class="btn ppal ancho" id="g">Guardar y probar</button></form><p id="hM" role="status" hidden></p>${s ? '<button class="btn ancho peligro" id="b">Quitar de este móvil</button>' : ''}<button class="btn ancho" data-x>Cerrar</button>`);
   $('#f').onsubmit = async e => { e.preventDefault(); const g = $('#g'), m = $('#hM'), primero = !E.socios.length; m.hidden = true;
     const id = prueba(() => haz('guardaSocio', JSON.stringify({ id: s && s.id, nombre: $('#no').value, usuario: $('#us').value, clave: $('#cl').value }))); if (id === null) return;
-    g.disabled = true; g.textContent = 'Entrando en la web…'; clases = {}; mias = {}; yaMias = 0; lee(); s = E.socios.find(x => x.id === id);
+    g.disabled = true; g.textContent = 'Entrando en la web…'; olvida(); lee(); s = E.socios.find(x => x.id === id);
     try { await pide(id, 'probar'); lee(); if (g.isConnected) cierra(); pinta(); di('Conexión correcta.'); if (primero && falta()) fPermisos(); }
     catch (x) { lee(); pinta(); if (g.isConnected) { m.hidden = false; m.className = 'mal'; m.textContent = x.message; g.disabled = false; g.textContent = 'Guardar y probar'; } else di(x.message); } };
-  if ($('#b')) $('#b').onclick = async () => { const q = s; cierra(); if (!await pregunta(`¿Quitar a ${q.nombre}?`, 'Se borran su contraseña y sus reservas automáticas de este móvil. Las clases ya reservadas siguen en la web.', 'Quitar')) return; prueba(() => haz('borraSocio', q.id)); clases = {}; mias = {}; yaMias = 0; lee(); pinta(); };
+  if ($('#b')) $('#b').onclick = async () => { const q = s; cierra(); if (!await pregunta(`¿Quitar a ${q.nombre}?`, 'Se borran su contraseña y sus reservas automáticas de este móvil. Las clases ya reservadas siguen en la web.', 'Quitar')) return; prueba(() => haz('borraSocio', q.id)); olvida(); lee(); pinta(); };
 }
 function fPermisos() {
   const p = E.permisos, f = (k, t, x) => `<div class="fila" style="padding:12px 0"><span class="med"><b>${t}</b><br><span class="suave peq">${x}</span></span>${p[k] ? '<span class="bien peq">Listo</span>' : `<button class="btn corto ppal" data-p="${k}">Permitir</button>`}</div>`;
@@ -263,7 +283,7 @@ function hVersion() {
 window.__updProgress = (pct, msg, fin) => { if (fin) bajando = false; if (!$('#uM')) { if (fin && msg) di(msg); return; } if (pct >= 0) { $('#uB').hidden = false; $('#uB i').style.width = pct + '%'; } if (msg) $('#uM').textContent = msg; if (fin) $('#uG').disabled = false; };
 
 // Android avisa cuando cambia algo fuera: un permiso, una reserva hecha
-window.__refresca = () => { const antes = E && E.historial[0] && E.historial[0].t; lee(); if (E.historial[0] && E.historial[0].t !== antes) { mias = {}; yaMias = 0; } if (H.dataset.perm) fPermisos(); if (!H.open || H.dataset.perm) pinta(); };
+window.__refresca = () => { for (const o of [falloC, falloM]) for (const k in o) delete o[k]; const antes = E && E.historial[0] && E.historial[0].t; lee(); if (E.historial[0] && E.historial[0].t !== antes) viejo(); if (H.dataset.perm) fPermisos(); if (!H.open || H.dataset.perm) pinta(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) busca(false); });
 
 function demo() {
@@ -276,7 +296,7 @@ function demo() {
   let R = [{ id: '1', fecha: suma(hoy, 1), inicio: '18:30', actividad: 'CICLO INDOOR', sala: 'SALA 4' }, { id: '2', fecha: suma(hoy, 3), inicio: '09:15', actividad: 'PILATES', sala: 'SALA 3' }];
   return { estado: () => a(D), guardaSocio: j => { const s = JSON.parse(j); if (s.id) Object.assign(D.socios.find(x => x.id === s.id), s); else D.socios.push({ ...s, id: s.id = id() }); return a(s.id); }, borraSocio: i => { D.socios = D.socios.filter(s => s.id !== i); return a(); },
     guardaRegla: j => { const r = JSON.parse(j), x = D.reglas.find(q => q.id === r.id); if (x) Object.assign(x, r); else D.reglas.push({ ...r, id: id(), prox: man }); return a(); }, borraRegla: i => { D.reglas = D.reglas.filter(r => r.id !== i); return a(); }, ajustes: (hora, dias) => { D.ajustes = { hora, dias }; return a(); }, simulacro: r => { D.simulacro = { regla: r, T: Date.now() + 12e4 }; return a(1); },
-    permiso: k => { D.permisos[k] = true; window.__refresca(); }, update() { }, pide: (n, s, op, d) => { d = JSON.parse(d); setTimeout(() => window.__resp(n, op === 'clases' ? { clases: C.map((c, i) => ({ id: i, nombre: c[0], inicio: c[1], fin: c[2], sala: c[3], ocupadas: c[4], plazas: c[5], reservada: R.some(r => r.fecha === d.fecha && r.inicio === c[1]) })) } : op === 'reservas' ? { reservas: s === 'a' ? R : [] } : op === 'anular' ? { reservas: R = R.filter(r => r.id !== d.id) } : op === 'reservar' ? { bien: true, frase: 'reservada' } : { ok: true }), 300); } };
+    permiso: k => { D.permisos[k] = true; window.__refresca(); }, update() { }, pide: (n, s, op, d) => { d = JSON.parse(d); setTimeout(() => window.__resp(n, op === 'clases' ? { semana: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(n => suma(lunes(d.fecha), n)).map(f => [f, C.map((c, i) => ({ id: f + i, nombre: c[0], inicio: c[1], fin: c[2], sala: c[3], ocupadas: c[4], plazas: c[5], reservada: false }))])) } : op === 'reservas' ? { reservas: s === 'a' ? R : [] } : op === 'anular' ? { reservas: R = R.filter(r => r.id !== d.id) } : op === 'reservar' ? { bien: true, estado: 'reservada', frase: 'reservada' } : { ok: true }), 300); } };
 }
 lee(); pinta(); setTimeout(() => busca(true), 1500);
 </script>

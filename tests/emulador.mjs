@@ -19,12 +19,23 @@ const lista = async () => { for (let i = 0; i < 40; i++) { if (await js('documen
 await pagina(); await lista(); await web('/limpia?abre=0&vacia=false&caida=false&' + (process.env.WEB || '')); await limpia();
 if (modo === 'manual') {
   const a = await socio('ana'), b = await socio('bruno'), m = await socio('malo', 'nada');
-  const r = await js(`(async()=>{const f=suma(iso(Date.now()),3),z={};const t=performance.now();z.clases=(await pide('${a}','clases',{fecha:f})).clases.length;z.ms=Math.round(performance.now()-t);
+  const r = await js(`(async()=>{const f=suma(iso(Date.now()),3),z={};const t=performance.now();z.clases=(await pide('${a}','clases',{fecha:f})).semana[f].length;z.ms=Math.round(performance.now()-t);
     z.mal=await pide('${m}','probar').then(()=>'entra',e=>e.message);const q={fecha:f,actividad:'PILATES',inicio:'09:15'};[z.ra,z.rb]=await Promise.all(['${a}','${b}'].map(s=>pide(s,'reservar',q)));z.otra=await pide('${a}','reservar',q);
     z.la=(await pide('${a}','reservas')).reservas;z.an=(await pide('${a}','anular',{id:z.la[0].id,titulo:'x'}));z.lb=(await pide('${b}','reservas')).reservas;return z})()`);
   console.log(JSON.stringify(r)); assert.equal(r.clases, 4); assert.match(r.mal, /no acepta/); assert.equal(r.ra.estado, 'reservada'); assert.equal(r.rb.estado, 'reservada'); assert.equal(r.otra.estado, 'ya_reservada'); assert.equal(r.la.length, 1); assert.equal(r.an.reservas.length, 0); assert.equal(r.lb.length, 1);
-  await web('/?vacia=true'); assert.deepEqual((await js(`pide('${a}','clases',{fecha:suma(iso(Date.now()),10)})`)).clases, []); await web('/?vacia=false&caida=true'); assert.match(await js(`pide('${a}','clases',{fecha:suma(iso(Date.now()),11)}).then(()=>'nada',e=>e.message)`), /no responde/); await web('/?caida=false');
-  const w = await web('/'); assert.deepEqual(w.reservas.map(x => x.u), ['bruno']); assert.ok(!(await js(`A.estado()`)).includes('clave-')); console.log('manual: todo bien'); process.exit();
+  await web('/?vacia=true'); assert.deepEqual((await js(`(f=>pide('${a}','clases',{fecha:f}).then(r=>r.semana[f]))(suma(iso(Date.now()),10))`)), []); await web('/?vacia=false&caida=true'); assert.match(await js(`pide('${a}','clases',{fecha:suma(iso(Date.now()),11)}).then(()=>'nada',e=>e.message)`), /no responde/); await web('/?caida=false');
+  const w = await web('/'); assert.deepEqual(w.reservas.map(x => x.u), ['bruno']); assert.ok(!(await js(`A.estado()`)).includes('clave-')); 
+  // La segunda vez ya se fía de la lectura directa, y si la web cambia de forma vuelve a abrir la página
+  const x = await js(`(async()=>{const f=suma(iso(Date.now()),4),q={fecha:f,actividad:'FULL BODY',inicio:'06:15'},z={};await pide('${a}','prepara',{fecha:f});z.r=await pide('${a}','reservar',q);await pide('${a}','reservas');z.l=(await pide('${a}','reservas')).reservas.length;z.an=(await pide('${a}','anular',{id:z.r.reservas[0].id,titulo:'x'})).reservas.length;return z})()`); assert.deepEqual([x.r.estado, x.l, x.an], ['reservada', 1, 0]);
+  await web('/caduca'); assert.equal(await js(`(f=>pide('${a}','clases',{fecha:f}).then(r=>r.semana[f].length))(suma(iso(Date.now()),5))`), 4);
+  await web('/?sinDirecto=true'); assert.equal(await js(`(f=>pide('${a}','clases',{fecha:f}).then(r=>r.semana[f].length))(suma(iso(Date.now()),12))`), 4); await web('/?sinDirecto=false');
+  console.log('manual: todo bien'); process.exit();
+}
+if (modo === 'mide') {
+  const a = await socio('ana'); await web('/?latencia=250&cal=1500&salta=true');
+  const r = await js(`(async()=>{const z={},f=suma(iso(Date.now()),7+(8-dow(iso(Date.now())))%7),q=f=>({fecha:f,actividad:'PILATES',inicio:'09:15'}),m=async(k,o,d)=>{const t=performance.now();const r=await pide('${a}',o,d);z[k]=Math.round(performance.now()-t);if(o==='reservar')z.dijo=r.estado+' '+(r.frase||'');return r};
+    await m('entrar','probar');await m('ver una semana','clases',{fecha:f});await m('ver otro día','clases',{fecha:suma(f,1)});await m('ver la semana anterior','clases',{fecha:suma(f,-7)});await m('preparar (al abrir la hoja)','prepara',{fecha:f});await m('reservar','reservar',q(f));const l=await m('mis reservas','reservas');await m('anular','anular',{id:(l.reservas[0]||{id:'1'}).id,titulo:'x'});return z})()`);
+  for (const [k, v] of Object.entries(r)) console.log(k.padEnd(24), v, 'ms'); await web('/?latencia=60&cal=0&salta=false'); console.log('medida: todo bien'); process.exit();
 }
 const ids = [await socio('ana'), await socio('bruno')], df = await desfase();
 if (modo === 'simulacro') {
@@ -33,7 +44,7 @@ if (modo === 'simulacro') {
 }
 // Una apertura de verdad dentro de unos dos minutos, en el minuto exacto
 const T = Math.ceil((Date.now() + df + (process.argv[3] === 'reinicio' ? 160000 : 100000)) / 60000) * 60000, hora = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(T);
-await web('/?abre=' + Math.round(T - df + (process.argv[3] === 'reinicio' ? 700 : 0))); await js(`haz('ajustes','${hora}',7)`);
+await web('/?abre=' + Math.round(T - df + (process.argv[3] === 'reinicio' ? 700 : +process.env.TARDE || 0))); await js(`haz('ajustes','${hora}',7)`);
 await js(`haz('guardaRegla',JSON.stringify({actividad:'FULL BODY',dia:dow(iso(${T})),inicio:'06:15',socios:${JSON.stringify(ids)},semanal:true,activa:true}))`);
 console.log('apertura', hora, 'desfase del PC', Math.round(df), 'ms;', 'próxima', await js(`(lee(),E.reglas[0].prox-${T})`)); ws.close();
 sh('input', 'keyevent', 'KEYCODE_HOME');

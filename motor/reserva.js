@@ -12,9 +12,20 @@
   const abierto = el => !!el && (el.classList.contains('show') || el.style.display === 'block') && visible(el);
   const texto = el => limpia(el && el.innerText);
   const id = x => document.getElementById(x);
+  // innerText necesita que la página esté dibujada. En una leída directamente se imita: cada bloque, en su línea
+  const SEGUIDO = /^(A|SPAN|B|I|EM|STRONG|SMALL|FONT|U|LABEL|IMG|SUP|SUB|ABBR)$/;
+  function lineas(el) {
+    if (el.ownerDocument.defaultView) return el.innerText || '';
+    let r = ''; const ve = n => n.childNodes.forEach(x => {
+      if (x.nodeType === 3) { r += x.data.replace(/\s+/g, ' '); return; }
+      if (x.nodeType !== 1 || /^(SCRIPT|STYLE|TEMPLATE)$/.test(x.tagName)) return;
+      if (x.tagName === 'BR') { r += '\n'; return; }
+      const b = !SEGUIDO.test(x.tagName); if (b) r += '\n'; ve(x); if (b) r += '\n';
+    }); ve(el); return r;
+  }
 
   // ----- Sesión -----
-  const campoUsuario = () => document.querySelector('#myusername, input[name="myusername"]');
+  const campoUsuario = (doc = document) => doc.querySelector('#myusername, input[name="myusername"]');
   function estado() {
     const u = campoUsuario(), err = [...document.querySelectorAll('#taula_login .error, form.form-signin .error, .alert-danger')].filter(visible).map(texto).filter(Boolean)[0] || '';
     return { listo: document.readyState !== 'loading', ruta: location.pathname, entrada: !!u, dentro: !u && /\/poliwin\//.test(location.pathname), error: err.slice(0, 200) };
@@ -28,21 +39,22 @@
     const r = (form || document).querySelector('#recordar, input[name="recordar"]'); if (r) r.checked = true;
     b.click(); return true;
   }
+  // Hay dos calendarios: el público («slogin-groupclasses»), que solo deja mirar, y el de socios. Reservar solo se puede en el segundo
+  function enlace(doc) {
+    const as = [...doc.querySelectorAll('a')], suyo = x => norma(x.textContent).includes('activitats dirigides'), href = x => x.getAttribute('href') || '', publico = x => /slogin/.test(href(x));
+    const deSocios = as.filter(x => /\/groupclasses\//.test(href(x))), menu = as.find(x => suyo(x) && publico(x)), cual = menu && (href(menu).match(/dataAct\/(\w+)/) || [])[1];
+    const a = deSocios.find(suyo) || (cual && deSocios.find(x => href(x).includes(cual))) || as.find(x => suyo(x) && !publico(x)) || (!cual && deSocios.length === 1 ? deSocios[0] : null);
+    return { a, ruta: a ? href(a) : cual ? href(menu).replace('slogin-groupclasses', 'groupclasses') : '' };
+  }
   function irActividades() {
-    // Hay dos calendarios: el público («slogin-groupclasses»), que solo deja mirar, y el de socios. Reservar solo se puede en el segundo
-    const as = [...document.querySelectorAll('a')], suyo = x => norma(x.textContent).includes('activitats dirigides'), publico = x => /slogin/.test(x.getAttribute('href') || '');
-    const deSocios = as.filter(x => /\/groupclasses\//.test(x.getAttribute('href') || '')), menu = as.find(x => suyo(x) && publico(x));
-    const cual = menu && (menu.getAttribute('href').match(/dataAct\/(\w+)/) || [])[1];
-    const a = deSocios.find(suyo) || (cual && deSocios.find(x => x.href.includes(cual))) || as.find(x => suyo(x) && !publico(x));
-    if (a) { a.click(); return true; }
-    if (cual) { location.href = menu.href.replace('slogin-groupclasses', 'groupclasses'); return true; }
-    if (deSocios.length !== 1) return false;
-    deSocios[0].click(); return true;
+    const e = enlace(document);
+    if (e.a) e.a.click(); else if (e.ruta) location.href = e.ruta; else return false;
+    return true;
   }
 
   // ----- Calendario -----
   const deFecha = (c, iso) => { const d = c.closest('.day'); return (c.id || '').startsWith(iso.replace(/-/g, '')) || (!!d && d.className.includes(iso)); };
-  const tarjetas = iso => [...document.querySelectorAll('.class')].filter(c => deFecha(c, iso) && texto(c).length > 5);
+  const tarjetas = (iso, doc = document) => [...doc.querySelectorAll('.class')].filter(c => deFecha(c, iso) && limpia(c.textContent).length > 5);
   const reservada = c => c.classList.contains('booked') || c.classList.contains('reservada');
   // Pide la semana al servidor. Marca las tarjetas de ahora para distinguirlas de las que lleguen
   function pideFecha(iso) {
@@ -52,16 +64,24 @@
   }
   // ¿Ha contestado el servidor a la última petición? Distingue una semana sin clases de una web caída
   const respondida = () => performance.getEntriesByType('resource').some(e => /^(xmlhttprequest|fetch)$/.test(e.initiatorType) && !/favicon/.test(e.name) && e.responseEnd > 0 && (e.responseStatus === undefined || e.responseStatus === 200));
-  const calendario = iso => ({ publico: /slogin/.test(location.pathname), listo: typeof window.jaxon_cambiarFechaCalendario === 'function', hay: tarjetas(iso).length, nuevas: tarjetas(iso).filter(c => !c.dataset.rgViejo).length,
-    semana: [...document.querySelectorAll('.class')].filter(c => !c.dataset.rgViejo).length });
-  function clases(iso) {
+  // Una página a medio dibujar no vale: le pueden faltar clases
+  const tiene = (iso, doc = document) => tarjetas(iso, doc).length > 0 || [...doc.querySelectorAll('.day')].some(d => d.className.includes(iso));
+  const calendario = iso => { const fin = document.readyState !== 'loading'; return { publico: /slogin/.test(location.pathname), listo: fin && typeof window.jaxon_cambiarFechaCalendario === 'function', hay: tarjetas(iso).length, tiene: fin && tiene(iso), nuevas: fin ? tarjetas(iso).filter(c => !c.dataset.rgViejo).length : 0,
+    semana: fin ? [...document.querySelectorAll('.class')].filter(c => !c.dataset.rgViejo).length : 0 }; };
+  function clases(iso, doc = document) {
     const vistos = new Set();
-    return tarjetas(iso).map((c, i) => {
-      const t = c.innerText || '', l = t.split('\n').map(limpia).filter(Boolean), m = t.match(TRAMO), p = t.replace(TRAMO, ' ').match(/(\d+)\s*\/\s*(\d+)/), k = c.id || iso + '_' + i;
+    return tarjetas(iso, doc).map((c, i) => {
+      // Cada dato tiene su casilla. Si la web cambia y no están, se saca del texto
+      const de = k => { const e = c.querySelector(k); return e ? limpia(e.textContent) : ''; }, suelto = !de('.name-activity') || !TRAMO.test(de('.time'));
+      const t = suelto ? lineas(c) : '', l = t.split('\n').map(limpia).filter(Boolean), m = (suelto ? t : de('.time')).match(TRAMO), p = (suelto ? t.replace(TRAMO, ' ') : de('.occupation')).match(/(\d+)\s*\/\s*(\d+)/), k = c.id || iso + '_' + i;
       if (vistos.has(k)) return null; vistos.add(k);
-      return { id: k, nombre: l[0] || 'Clase', inicio: m ? hora(m[1]) : '', fin: m ? hora(m[2]) : '', ocupadas: p ? +p[1] : null, plazas: p ? +p[2] : null,
-        sala: l.slice(1).find(x => /SALA|PISCINA|BOX|PISTA|EXTERIOR/i.test(x)) || '', reservable: !c.classList.contains('booking_not_available') && !c.classList.contains('not-available'), reservada: reservada(c) };
+      return { id: k, nombre: (suelto ? l[0] : de('.name-activity')) || 'Clase', inicio: m ? hora(m[1]) : '', fin: m ? hora(m[2]) : '', ocupadas: p ? +p[1] : null, plazas: p ? +p[2] : null,
+        sala: suelto ? l.slice(1).find(x => /SALA|PISCINA|BOX|PISTA|EXTERIOR/i.test(x)) || '' : de('.room'), reservable: !c.classList.contains('booking_not_available') && !c.classList.contains('not-available'), reservada: reservada(c) };
     }).filter(Boolean).sort((a, b) => a.inicio.localeCompare(b.inicio));
+  }
+  // La web manda la semana entera: se aprovecha toda
+  function semana(doc = document) {
+    const r = {}; doc.querySelectorAll('.day').forEach(d => { const m = d.className.match(/\d{4}-\d\d-\d\d/); if (m && !r[m[0]]) r[m[0]] = clases(m[0], doc); }); return r;
   }
   // El nombre exacto manda; si no hay, vale el que lo contiene («PILATES» en «PILATES SALA 3»)
   function busca({ fecha, actividad, inicio }) {
@@ -146,6 +166,8 @@
     const c = busca(q);
     if (!c) return { estado: 'no_encontrada', delDia: tarjetas(q.fecha).length };
     if (reservada(c)) return { estado: 'ya_reservada', tarjeta: texto(c).slice(0, 160) };
+    // La web le quita la acción a las clases que no se pueden reservar: pulsarla sería esperar para nada
+    if (c.hasAttribute('onclick') && !c.getAttribute('onclick').trim()) { const p = texto(c).replace(TRAMO, ' ').match(/(\d+)\s*\/\s*(\d+)/); return { estado: p && +p[1] >= +p[2] ? 'llena' : 'no_reservable', tarjeta: texto(c).slice(0, 160) }; }
     it = { q, simulacro: !!q.simulacro, esperaAbrir: q.esperaAbrir || 2500, esperaRespuesta: q.esperaRespuesta || 4000, tarjeta: texto(c).slice(0, 160), previos: new Set(botones()), fase: 0, clics: 0, pulsado: null, t0: 0, fin: null, obs: new MutationObserver(paso) };
     it.obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     it.t0 = Date.now(); c.click(); paso();
@@ -156,24 +178,50 @@
 
   // ----- Mis reservas -----
   const DIA = /(DILLUNS|DIMARTS|DIMECRES|DIJOUS|DIVENDRES|DISSABTE|DIUMENGE)\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i;
-  function reservas() {
+  function reservas(doc = document) {
     const vistos = new Set(), r = [];
-    document.querySelectorAll('a[onclick*="AnularReservaBootstrap"], button[onclick*="AnularReservaBootstrap"]').forEach(a => {
+    doc.querySelectorAll('a[onclick*="AnularReservaBootstrap"], button[onclick*="AnularReservaBootstrap"]').forEach(a => {
       const m = (a.getAttribute('onclick') || '').match(/AnularReservaBootstrap\('?(\d+)'?\)/); if (!m || vistos.has(m[1])) return;
       vistos.add(m[1]);
       let c = a.parentElement, bloque = '', fecha = '';
       for (let i = 0; c && i < 11; i++, c = c.parentElement) {
-        const t = c.innerText || '';
+        const t = lineas(c);
         if (!bloque && TRAMO.test(t)) bloque = t;
         const d = t.match(DIA); if (d) { fecha = `${d[4]}-${d[3].padStart(2, '0')}-${d[2].padStart(2, '0')}`; break; }
       }
       const l = bloque.split('\n').map(limpia).filter(x => x && !/^anul/i.test(x) && !DIA.test(x)), h = bloque.match(TRAMO);
-      r.push({ id: m[1], fecha, inicio: h ? hora(h[1]) : '', fin: h ? hora(h[2]) : '', actividad: l.find(x => !TRAMO.test(x) && !x.includes('/')) || 'Actividad', sala: l.find(x => /SALA|PISCINA|BOX|PISTA|EXTERIOR/i.test(x)) || '' });
+      r.push({ id: m[1], fecha, inicio: h ? hora(h[1]) : '', fin: h ? hora(h[2]) : '', actividad: l.find(x => !TRAMO.test(x) && !x.includes('/')) || 'Actividad', sala: l.find(x => /SALA|PISCINA|BOX|PISTA|EXTERIOR/i.test(x)) || '', texto: limpia(bloque).slice(0, 200) });
     });
     return r.sort((a, b) => (a.fecha + a.inicio).localeCompare(b.fecha + b.inicio));
   }
 
+  // ----- Leer sin abrir la página: una sola petición, sin sus imágenes, estilos ni programas -----
+  const RAIZ = '/cat/poliwin/', leidos = {};
+  async function trae(ruta) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 15000);
+    try {
+      const r = await fetch(ruta, { credentials: 'same-origin', cache: 'no-store', signal: c.signal }); if (!r.ok) throw new Error('http ' + r.status);
+      const b = await r.arrayBuffer(), cs = x => (/charset=["']?([\w-]+)/i.exec(x || '') || [])[1], j = cs(r.headers.get('content-type')) || cs(new TextDecoder('latin1').decode(b.slice(0, 4096))) || 'utf-8';
+      const doc = new DOMParser().parseFromString(new TextDecoder(j).decode(b), 'text/html'); return { doc, ruta: new URL(r.url).pathname };
+    } catch (e) { throw new Error('red'); } finally { clearTimeout(t); }
+  }
+  const LEE = {
+    // fuera: hay que entrar. forma: la web no contesta como se espera y toca abrir la página
+    async semana({ fecha, cual }) {
+      if (!cual) { const p = await trae(RAIZ + 'reserves'); if (campoUsuario(p.doc)) return { fuera: true }; cual = (enlace(p.doc).ruta.match(/groupclasses\/[\w-]+\/(\w+)/) || [])[1]; if (!cual) return { forma: true }; }
+      const p = await trae(`${RAIZ}groupclasses/${fecha}/${cual}`); if (!/\/poliwin\/groupclasses\//.test(p.ruta)) return campoUsuario(p.doc) ? { fuera: true } : { forma: true };
+      if (!tiene(fecha, p.doc)) return { forma: true };
+      const s = semana(p.doc); if (Object.values(s).flat().some(c => !c.inicio || c.nombre === 'Clase')) return { forma: true };
+      return { semana: s, cual };
+    },
+    async reservas() { const p = await trae(RAIZ + 'mevesreserves/'); return /mevesreserves/.test(p.ruta) ? { reservas: reservas(p.doc) } : campoUsuario(p.doc) ? { fuera: true } : { forma: true }; },
+    async anula({ id }) { await trae(`${RAIZ}anularreserva/${id}/s`); return { hecho: true }; },
+  };
+  // Se pide con un número y se pregunta después por él: Android no sabe esperar a una promesa
+  const lee = (n, que, q) => { delete leidos[n - 8]; if (!(n in leidos)) { leidos[n] = null; LEE[que](q || {}).then(r => { leidos[n] = r; }, e => { leidos[n] = { error: String(e.message || e) }; }); } return true; };
+  const leido = n => n in leidos ? leidos[n] : { error: 'perdida' };
+
   // Petición mínima para que la conexión siga abierta
   const calienta = () => { try { fetch('/favicon.ico?_=' + Date.now(), { cache: 'no-store' }).catch(() => {}); } catch (e) {} return true; };
-  window.__rg = { v: 1, estado, entra, irActividades, pideFecha, respondida, calendario, clases, localiza, intenta, mira, reservas, calienta, sinAnimacion };
+  window.__rg = { v: 1, estado, entra, irActividades, pideFecha, respondida, calendario, clases, semana, lee, leido, localiza, intenta, mira, reservas, calienta, sinAnimacion };
 })();

@@ -55,8 +55,11 @@ public class MainActivity extends Activity {
         try { Alarma.programa(this); } catch (Exception e) { android.util.Log.e("RG", "programa", e); }
     }
     @Override protected void onResume() { super.onResume(); if (updater != null) updater.onResume(); refresca(); }
-    @Override protected void onStop() { super.onStop(); web_suelta(); }
-    @Override protected void onDestroy() { web_suelta(); if (updater != null) updater.cerrar(); super.onDestroy(); }
+    // Al salir un momento y volver, el navegador sigue listo; pasado un rato se cierra para no gastar
+    private final android.os.Handler tarde = new android.os.Handler(android.os.Looper.getMainLooper()); private final Runnable suelta = this::web_suelta;
+    @Override protected void onStart() { super.onStart(); tarde.removeCallbacks(suelta); }
+    @Override protected void onStop() { super.onStop(); tarde.postDelayed(suelta, 180_000); }
+    @Override protected void onDestroy() { tarde.removeCallbacks(suelta); web_suelta(); if (updater != null) updater.cerrar(); super.onDestroy(); }
     private void web_suelta() { for (int i = 0; i < clientes.length; i++) if (clientes[i] != null && pendientes == 0) { clientes[i].suelta(); clientes[i] = null; } }
     private int pendientes;
     @Override public void onBackPressed() { if (web == null) { finish(); return; } web.evaluateJavascript("window.__atras?window.__atras():false", r -> { if (!"true".equals(r)) moveTaskToBack(true); }); }
@@ -114,7 +117,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void pide(int n, String socio, String op, String datos) { runOnUiThread(() -> { try {
             JSONObject s = Almacen.con(MainActivity.this, d -> Almacen.busca(d.getJSONArray("socios"), socio)); if (s == null) throw new Exception("Ese socio ya no está.");
             JSONObject q = new JSONObject(datos).put("usuario", s.getString("usuario")).put("clave", Secreto.descifra(s.getString("clave"))); int h = s.getInt("hueco");
-            if (!op.matches("probar|clases|reservas|anular|reservar")) throw new Exception("Orden desconocida");
+            if (!op.matches("probar|clases|reservas|anular|reservar|prepara")) throw new Exception("Orden desconocida");
             if (clientes[h] == null) clientes[h] = new Cliente(getApplicationContext(), h); pendientes++;
             clientes[h].pide(op, q, 90_000, r -> { pendientes--; try {
                 boolean clave = SesionGym.CLAVE.equals(r.optString("error"));

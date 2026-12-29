@@ -81,10 +81,9 @@ public class SesionGym extends Service {
             JSONObject d = new JSONObject(datos);
             Hecho sigue = () -> { switch (op) {
                 case "probar": pag().entra(d, () -> fin.va(new JSONObject().put("ok", true)), mal); break;
-                case "clases": pag().calendario(d, d.getString("fecha"), p -> p.js("(l=>l.length||__rg.calendario(" + c(d, "fecha") + ").semana||__rg.respondida()?l:null)(__rg.clases(" + c(d, "fecha") + "))",
-                    // Sin clases y sin respuesta de la web, no es que no haya clases
-                    r -> { if (r instanceof JSONArray) fin.va(new JSONObject().put("clases", r)); else mal.va(Pagina.LENTA); }, mal), mal); break;
-                case "reservas": pag().lista(d, r -> fin.va(new JSONObject().put("reservas", r)), mal); break;
+                case "clases": semana(d, fin, mal); break;
+                case "reservas": lista(d, r -> fin.va(new JSONObject().put("reservas", r)), mal); break;
+                case "prepara": pag().calendario(d, d.getString("fecha"), p -> fin.va(new JSONObject().put("ok", true)), mal); break;
                 case "anular": anula(d, fin, mal); break;
                 case "reservar": reserva(d, fin, mal); break;
                 case "carrera": carrera(d, fin); break;
@@ -94,31 +93,89 @@ public class SesionGym extends Service {
             android.content.SharedPreferences sp = getSharedPreferences("hueco" + hueco, 0); String u = d.getString("usuario");
             // «Probar» también empieza de cero: si no, una sesión abierta taparía una contraseña mal escrita
             if (u.equals(sp.getString("u", "")) && !op.equals("probar")) sigue.va();
-            else { if (normal != null) { normal.cierra(); normal = null; }
+            else { if (normal != null) { normal.cierra(); normal = null; } if (!u.equals(sp.getString("u", ""))) sp.edit().remove("mis").commit();
                 CookieManager.getInstance().removeAllCookies(x -> { sp.edit().putString("u", u).commit(); try { sigue.va(); } catch (Exception e) { mal.va(String.valueOf(e.getMessage())); } }); }
         } catch (Exception e) { mal.va(String.valueOf(e.getMessage())); }
     }
     private static String c(JSONObject d, String k) { return JSONObject.quote(d.optString(k)); }
     private Pagina pag() { if (normal == null || normal.muerta) normal = new Pagina(); return normal; }
 
+    // ----- Leer: una petición suelta, sin abrir la página. Si la web no contesta como se espera, se abre -----
+    private Pagina ligera; private int nLee; private long largoHasta;
+    private android.content.SharedPreferences notas() { return getSharedPreferences("hueco" + hueco, 0); }
+    /** Lo que se fía de la lectura directa vale para esta versión: con otra, se vuelve a comprobar. */
+    private String sello() { try { return String.valueOf(getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode()); } catch (Exception e) { return "?"; } }
+    private void lee(String que, JSONObject q, Uno ok, Mal mal) {
+        if (ligera == null || ligera.muerta) { ligera = new Pagina(); ligera.w.loadUrl(base + VACIA); }
+        Pagina p = ligera; int n = ++nLee;
+        p.hasta("location.pathname===" + JSONObject.quote(VACIA) + "&&document.readyState!=='loading'?1:null", x -> x instanceof Number, 5000, 10, x ->
+            p.js("__rg.lee(" + n + "," + JSONObject.quote(que) + "," + q + ")", y -> p.hasta("__rg.leido(" + n + ")", z -> z instanceof JSONObject, 20000, 20, z -> ok.va((JSONObject) z), mal, Pagina.LENTA), mal), mal, Pagina.LENTA);
+    }
+    /** Lee y, si la sesión ha caducado, entra una vez y repite. `abre` es el camino largo. */
+    private void directo(JSONObject d, String que, JSONObject q, boolean entrado, Uno ok, Hecho abre, Mal mal) {
+        lee(que, q, r -> {
+            if (r.has("error")) mal.va(Pagina.LENTA);
+            else if (r.optBoolean("fuera") && !entrado) pag().entra(d, () -> directo(d, que, q, true, ok, abre, mal), mal);
+            else if (r.optBoolean("fuera") || r.optBoolean("forma")) abre.va();
+            else ok.va(r);
+        }, mal);
+    }
+    private void semana(JSONObject d, Ok fin, Mal mal) throws Exception {
+        String f = d.getString("fecha"), cual = notas().getString("cual", "");
+        Hecho abre = () -> { notas().edit().remove("cual").commit(); largoHasta = SystemClock.elapsedRealtime() + 600000; Log.i("RG", "calendario: abro la página");
+            pag().calendario(d, f, p -> p.js("(c=>c.tiene||c.semana||__rg.respondida()?__rg.semana():null)(__rg.calendario(" + JSONObject.quote(f) + "))",
+                // Sin clases y sin respuesta de la web, no es que no haya clases
+                r -> { if (r instanceof JSONObject) fin.va(new JSONObject().put("semana", r)); else mal.va(Pagina.LENTA); }, mal), mal); };
+        if (SystemClock.elapsedRealtime() < largoHasta) { abre.va(); return; }
+        directo(d, "semana", new JSONObject().put("fecha", f).put("cual", cual), false, r -> { if (!cual.equals(r.optString("cual"))) notas().edit().putString("cual", r.getString("cual")).commit(); fin.va(new JSONObject().put("semana", r.get("semana"))); }, abre, mal);
+    }
+    /** «Mis reservas». La primera vez se lee de las dos maneras; la corta solo se usa si dicen exactamente lo mismo. */
+    private void lista(JSONObject d, Ok ok, Mal mal) {
+        String s = sello(), v = notas().getString("mis", "");
+        if (v.equals("si" + s)) { directo(d, "reservas", new JSONObject(), false, r -> ok.va(r.getJSONArray("reservas")), () -> { notas().edit().putString("mis", "no" + s).commit(); pag().lista(d, ok, mal); }, mal); return; }
+        pag().lista(d, l -> {
+            JSONArray a = (JSONArray) l; ok.va(a); if (v.equals("no" + s) || a.length() == 0) return;
+            lee("reservas", new JSONObject(), r -> { if (r.has("error") || r.optBoolean("fuera")) return; boolean igual = resumen(a).equals(resumen(r.optJSONArray("reservas"))); Log.i("RG", "mis reservas, lectura directa: " + (igual ? "igual" : "distinta")); notas().edit().putString("mis", (igual ? "si" : "no") + s).commit(); }, m -> { });
+        }, mal);
+    }
+    private static String resumen(JSONArray a) { StringBuilder b = new StringBuilder(); for (int i = 0; a != null && i < a.length(); i++) { JSONObject x = a.optJSONObject(i); for (String k : new String[]{"id", "fecha", "inicio", "fin", "actividad", "sala"}) b.append(x.optString(k)).append('|'); } return b.toString(); }
+
     // ----- Reservar y anular al momento -----
-    private void reserva(JSONObject d, Ok fin, Mal mal) throws Exception {
-        String q = consulta(d, d);
+    private void reserva(JSONObject d, Ok fin, Mal mal) throws Exception { reserva(d, fin, mal, true); }
+    private void reserva(JSONObject d, Ok fin, Mal mal, boolean otra) throws Exception {
+        String q = consulta(d, d); long antes = SystemClock.elapsedRealtime();
         pag().calendario(d, d.getString("fecha"), p -> p.intento(q, r -> {
-            String e = r.optString("estado"); if (e.equals("sesion")) p.usada = 0;
-            if (r.optLong("clicReservar") == 0 && !e.equals("enviada") && !e.equals("reservada") && !e.equals("conflicto") && !e.equals("sin_respuesta") && !e.equals("sin_intento") && !e.equals("error")) { fin.va(r); return; }
-            p.confirma(d, d, r, fin);
+            String e = r.optString("estado"); boolean pulsado = r.optLong("clicReservar") > 0;
+            // Con el calendario de hace un rato puede haber cambiado algo: si no se ha pulsado nada, se mira otra vez con uno nuevo
+            if (!pulsado && otra && (e.equals("sesion") || p.usada < antes && (e.equals("llena") || e.equals("no_encontrada") || e.equals("no_reservable")))) { p.usada = 0; reserva(d, fin, mal, false); return; }
+            if (pulsado || e.equals("sesion") || e.equals("sin_intento") || e.equals("error")) p.usada = 0;
+            if (!pulsado && !e.equals("enviada") && !e.equals("reservada") && !e.equals("conflicto") && !e.equals("sin_respuesta") && !e.equals("sin_intento") && !e.equals("error")) { fin.va(r); return; }
+            confirma(d, d, r, fin);
         }), mal);
+    }
+    /** Lo que diga «Mis reservas» es lo que vale. */
+    private void confirma(JSONObject d, JSONObject k, JSONObject r, Ok fin) throws Exception {
+        String antes = r.optString("estado"); boolean pulsado = r.optLong("clicReservar") > 0, dudosa = antes.equals("reservada") || antes.equals("enviada") || antes.equals("ya_reservada");
+        lista(d, l -> {
+            JSONArray a = (JSONArray) l; boolean esta = false; String act = norma(k.getString("actividad")), ini = k.getString("inicio");
+            for (int i = 0; i < a.length(); i++) { JSONObject x = a.getJSONObject(i); String n = norma(x.optString("actividad")); if (k.getString("fecha").equals(x.optString("fecha")) && ini.equals(x.optString("inicio")) && (n.contains(act) || act.contains(n) || norma(x.optString("texto")).contains(act))) esta = true; }
+            if (esta) r.put("estado", pulsado ? "reservada" : "ya_reservada"); else if (dudosa) r.put("estado", "sin_confirmar");
+            fin.va(r.put("reservas", a));
+        }, m -> { try { if (dudosa) r.put("estado", "sin_confirmar"); fin.va(r); } catch (Exception e) { } });
     }
     private void anula(JSONObject d, Ok fin, Mal mal) throws Exception {
         String id = d.getString("id"); if (!id.matches("\\d+")) { mal.va("Reserva desconocida"); return; }
-        Pagina p = pag();
-        p.lista(d, antes -> {
-            if (!tiene((JSONArray) antes, id)) { fin.va(new JSONObject().put("ok", true).put("reservas", antes)); return; }
+        Uno bien = r -> fin.va(r.put("ok", true));
+        // Primero por el camino corto. Si después sigue en la lista, abriendo la página
+        Runnable abre = () -> { Pagina p = pag(); p.lista(d, antes -> {
+            if (!tiene((JSONArray) antes, id)) { bien.va(new JSONObject().put("reservas", antes)); return; }
             p.abre("/cat/poliwin/anularreserva/" + id + "/s", x -> p.lista(d, r -> {
-                if (tiene((JSONArray) r, id)) mal.va("La reserva sigue apareciendo en la web: no se ha anulado."); else fin.va(new JSONObject().put("ok", true).put("reservas", r));
+                if (tiene((JSONArray) r, id)) mal.va("La reserva sigue apareciendo en la web: no se ha anulado."); else bien.va(new JSONObject().put("reservas", r));
             }, mal), mal);
-        }, mal);
+        }, mal); };
+        if (!notas().getString("mis", "").equals("si" + sello())) { abre.run(); return; }
+        if (normal != null) normal.usada = 0;
+        lee("anula", new JSONObject().put("id", id), x -> lista(d, r -> { if (tiene((JSONArray) r, id)) abre.run(); else bien.va(new JSONObject().put("reservas", r)); }, mal), mal);
     }
     private static boolean tiene(JSONArray a, String id) { for (int i = 0; i < a.length(); i++) if (id.equals(a.optJSONObject(i).optString("id"))) return true; return false; }
     private static String consulta(JSONObject d, JSONObject k) throws Exception {
@@ -152,14 +209,17 @@ public class SesionGym extends Service {
             try { p.calendario(d, fecha, x -> { apunta("sesión y calendario listos"); suelta(); fija(); }, m -> { apunta(m); if (m.equals(CLAVE)) acaba(estado("clave", m)); else if (rel() < -15000) h.postDelayed(this::prepara, 3000); else acaba(estado("error", m)); }); }
             catch (Exception e) { acaba(estado("error", e.getMessage())); }
         }
-        // Diez segundos antes vuelve a pedir la semana y comprueba que la clase está
+        // Veinte segundos antes vuelve a pedir la semana y comprueba que la clase está
         void fija() {
-            en(-10000, () -> { if (rel() > -3000) { espera(); return; }
-                p.semana(fecha, x -> p.js("__rg.localiza(" + q + ")", r -> { apunta(((JSONObject) r).optBoolean("hay") ? "clase localizada: " + ((JSONObject) r).optString("texto") : "la clase aún no sale en el calendario"); }, m -> { }), m -> apunta("calendario sin refrescar"));
+            en(-20000, () -> { if (rel() > -6000) { espera(); return; }
+                recarga(() -> p.js("__rg.localiza(" + q + ")", r -> apunta(((JSONObject) r).optBoolean("hay") ? "clase localizada: " + ((JSONObject) r).optString("texto") : "la clase aún no sale en el calendario"), m -> { }));
                 espera(); });
         }
+        boolean cargando;
+        /** Trae el calendario otra vez. Son unos dos segundos: mientras dura, no se intenta nada. */
+        void recarga(Runnable luego) { cargando = true; p.usada = 0; p.calendario(d, fecha, x -> { cargando = false; luego.run(); }, m -> { cargando = false; apunta(m); luego.run(); }); }
         void espera() {
-            p.paciencia = 400;
+            en(-3000, () -> p.paciencia = 400);
             if (rel() < -4000) en(-4000, () -> p.js("__rg.calienta()", r -> { }, m -> { }));
             if (rel() < -1500) en(-1500, () -> p.js("__rg.calienta()&&__rg.sinAnimacion()", r -> { }, m -> { }));
             en(-40, () -> { while (rel() < 0) SystemClock.sleep(1); lanza(); });
@@ -167,32 +227,36 @@ public class SesionGym extends Service {
         void en(long cuando, Runnable r) { h.postDelayed(r, Math.max(0, cuando - rel())); }
 
         void lanza() {
+            if (cargando && rel() < 20000) { h.postDelayed(this::lanza, 15); return; }
             if (!lanzado) { lanzado = true; refresco = SystemClock.elapsedRealtime(); }
             long ini = rel();
             p.intento(q, r -> {
                 String e = r.optString("estado"); long c = r.optLong("clicReservar");
                 apunta(e + " (salió en +" + ini + " ms" + (r.has("abre") ? ", abrir " + r.optLong("abre") + " ms" : "") + (c > 0 ? ", «Reservar» pulsado" : "") + ")" + (r.has("aviso") ? " «" + r.optString("aviso") + "»" : ""));
                 // La web ha pedido entrar otra vez: se entra y se sigue, si aún hay tiempo
-                if (e.equals("sesion") && rel() < VENTANA) { p.usada = 0; p.calendario(d, fecha, x -> lanza(), m -> { try { cierra(r); } catch (Exception x) { acaba(r); } }); return; }
+                if (e.equals("sesion") && rel() < VENTANA) { recarga(this::lanza); return; }
                 boolean otra = e.equals("cerrada") || e.equals("no_encontrada") || e.equals("sin_respuesta") || e.equals("no_reservable") || e.equals("aviso") || e.equals("error") || e.equals("sin_intento");
                 // Tras pulsar «Reservar» no se repite a ciegas, salvo que la web haya dicho claramente que no era la hora
                 if (!otra || c > 0 && !e.equals("cerrada") || rel() > VENTANA) { cierra(r); return; }
                 perdida = e.equals("no_encontrada") ? perdida + 1 : 0; long a = SystemClock.elapsedRealtime();
-                if (perdida >= 2 || rel() > REFRESCO && a - refresco > REFRESCO) {
+                // «Aún no es la hora» lo dice el servidor en cada intento: recargar no lo cambia y haría perder dos segundos
+                if (perdida >= 2 || e.equals("sin_intento") || !e.equals("cerrada") && rel() > REFRESCO && a - refresco > REFRESCO) {
                     apunta("vuelvo a pedir el calendario"); perdida = 0;
-                    p.semana(fecha, 1200, x -> { refresco = SystemClock.elapsedRealtime(); lanza(); }, m -> { refresco = SystemClock.elapsedRealtime(); lanza(); });
+                    recarga(() -> { refresco = SystemClock.elapsedRealtime(); lanza(); });
                 } else h.postDelayed(this::lanza, PAUSA);
             });
         }
         void cierra(JSONObject r) throws Exception {
             String e = r.optString("estado");
             if (e.equals("simulacro") || e.equals("edad") || d.optBoolean("simulacro")) { acaba(r); return; }
-            p.paciencia = 2000; p.confirma(d, k, r, x -> acaba((JSONObject) x));
+            p.paciencia = 2000; confirma(d, k, r, x -> acaba((JSONObject) x));
         }
         JSONObject estado(String e, String m) { try { return new JSONObject().put("estado", e).put("aviso", String.valueOf(m)); } catch (Exception x) { return new JSONObject(); } }
         void acaba(JSONObject r) { try { r.put("pasos", pasos); fin.va(r); } catch (Exception e) { } p.cierra(); suelta(); }
     }
 
+    /** Una página vacía que no sale del móvil, pero que para el navegador es de la web del gimnasio: desde ella se le puede preguntar. */
+    static final String VACIA = "/__reservas_gym";
     static final String CLAVE = "La web no acepta el usuario o la contraseña.";
 
     // ----- Una pestaña -----
@@ -208,6 +272,8 @@ public class SesionGym extends Service {
             w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
             w.setWebViewClient(new WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return r.isForMainFrame() && !mia(r.getUrl()); }
+                @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                    return r.isForMainFrame() && mia(r.getUrl()) && VACIA.equals(r.getUrl().getPath()) ? new android.webkit.WebResourceResponse("text/html", "utf-8", new java.io.ByteArrayInputStream("<!doctype html><title>rg</title>".getBytes())) : null; }
                 @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail x) { cierra(); return true; }
             });
             // Nadie la ve, pero necesita un tamaño de ordenador para que la página se coloque
@@ -275,24 +341,34 @@ public class SesionGym extends Service {
                 }, m -> { if (!m.equals(PERDIDA)) { mal.va(m); return; } try { enviada.va(this); } catch (Exception x) { mal.va(LENTA); } }, true);
             }, mal);
         }
-        /** Abre el calendario en la semana de esa fecha. Aprovecha la página si se usó hace poco. */
+        /** Deja abierto el calendario en la semana de esa fecha. Aprovecha la página si se usó hace poco y ya está en ella. */
         void calendario(JSONObject d, String fecha, Lista ok, Mal mal) {
-            Hecho abrir = () -> entra(d, () -> js("!!window.__viejo||/\\/groupclasses\\//.test(location.pathname)||(window.__viejo=1)&&__rg.irActividades()", r -> {
+            String f = JSONObject.quote(fecha), cual = notas().getString("cual", "");
+            Hecho hecho = () -> { usada = SystemClock.elapsedRealtime(); ok.va(this); };
+            // Por el camino largo se aprende la dirección del calendario, para ir directo la próxima vez
+            Hecho aprende = () -> js("(location.pathname.match(/\\/groupclasses\\/[\\w-]+\\/(\\w+)/)||[])[1]||''", x -> { if (x instanceof String && !((String) x).isEmpty()) notas().edit().putString("cual", (String) x).commit(); hecho.va(); }, m -> { try { hecho.va(); } catch (Exception e) { mal.va(LENTA); } });
+            Hecho largo = () -> entra(d, () -> js("!!window.__viejo||/\\/groupclasses\\//.test(location.pathname)||(window.__viejo=1)&&__rg.irActividades()", r -> {
                 if (!Boolean.TRUE.equals(r)) { mal.va("No encuentro «Activitats dirigides» en la web."); return; }
                 donde = "abrir el calendario";
-                hasta("window.__viejo?null:__rg.calendario(" + JSONObject.quote(fecha) + ")", x -> x instanceof JSONObject && ((JSONObject) x).optBoolean("listo"), 15000, 40,
-                    x -> { if (((JSONObject) x).optBoolean("publico")) { mal.va("La web ha abierto el calendario público, donde no se puede reservar."); return; } semana(fecha, y -> { usada = SystemClock.elapsedRealtime(); ok.va(this); }, mal); }, mal, LENTA);
+                hasta("window.__viejo?null:__rg.calendario(" + f + ")", x -> x instanceof JSONObject && ((JSONObject) x).optBoolean("listo"), 15000, 40,
+                    x -> { if (((JSONObject) x).optBoolean("publico")) { mal.va("La web ha abierto el calendario público, donde no se puede reservar."); return; }
+                        if (((JSONObject) x).optBoolean("tiene")) aprende.va(); else pideSemana(fecha, y -> aprende.va(), mal); }, mal, LENTA);
             }, mal), mal);
+            // Cada semana tiene su dirección: con la sesión abierta se llega de una vez
+            boolean[] entrado = { false }; Hecho[] corto = { null };
+            corto[0] = () -> { usada = 0; if (cual.isEmpty()) { largo.va(); return; }
+                abre("/cat/poliwin/groupclasses/" + fecha + "/" + cual, e -> {
+                    if (((JSONObject) e).optBoolean("entrada")) { if (entrado[0]) { largo.va(); return; } entrado[0] = true; entra(d, corto[0], mal); return; }
+                    js("__rg.calendario(" + f + ")", c -> { JSONObject o = (JSONObject) c; if (o.optBoolean("listo") && o.optBoolean("tiene") && !o.optBoolean("publico")) hecho.va(); else largo.va(); }, mal); }, mal); };
             try {
-                if (usada > 0 && SystemClock.elapsedRealtime() - usada < 300000) semana(fecha, y -> { usada = SystemClock.elapsedRealtime(); ok.va(this); }, m -> { try { abrir.va(); } catch (Exception e) { mal.va(LENTA); } });
-                else abrir.va();
+                if (usada > 0 && SystemClock.elapsedRealtime() - usada < 300000) js("__rg.calendario(" + f + ")", c -> { if (((JSONObject) c).optBoolean("listo") && ((JSONObject) c).optBoolean("tiene")) ok.va(this); else corto[0].va(); }, m -> { try { corto[0].va(); } catch (Exception e) { mal.va(LENTA); } });
+                else corto[0].va();
             } catch (Exception e) { mal.va(String.valueOf(e.getMessage())); }
         }
-        /** Pide la semana al servidor y espera a que lleguen tarjetas nuevas. Si no llega ninguna, puede ser una semana sin clases. */
-        void semana(String fecha, Ok ok, Mal mal) { semana(fecha, 4000, ok, mal); }
-        void semana(String fecha, long ms, Ok ok, Mal mal) {
+        /** Pide la semana desde el propio calendario, como si se tocara el día. Si no llega ninguna tarjeta, puede ser una semana sin clases. */
+        private void pideSemana(String fecha, Ok ok, Mal mal) {
             js("__rg.pideFecha(" + JSONObject.quote(fecha) + ")", r -> { if (!Boolean.TRUE.equals(r)) { mal.va("El calendario no está."); return; }
-                hasta("__rg.calendario(" + JSONObject.quote(fecha) + ")", x -> ((JSONObject) x).optInt("semana") > 0, ms, 30, ok, m -> { try { ok.va(null); } catch (Exception e) { mal.va(String.valueOf(e.getMessage())); } }, ""); }, mal);
+                hasta("__rg.calendario(" + JSONObject.quote(fecha) + ")", x -> ((JSONObject) x).optInt("semana") > 0, 8000, 30, ok, m -> { try { ok.va(null); } catch (Exception e) { mal.va(String.valueOf(e.getMessage())); } }, ""); }, mal);
         }
         void intento(String q, Uno fin) {
             Mal mal = m -> { try { fin.va(new JSONObject().put("estado", "error").put("aviso", m)); } catch (Exception e) { } };
@@ -304,17 +380,6 @@ public class SesionGym extends Service {
             Ok lee = e -> js("__rg.reservas()", ok, mal);
             usada = 0;
             abre("/cat/poliwin/mevesreserves/", e -> { if (((JSONObject) e).optBoolean("dentro")) lee.va(e); else entra(d, () -> abre("/cat/poliwin/mevesreserves/", lee, mal), mal); }, mal);
-        }
-        /** Lo que diga «Mis reservas» es lo que vale. */
-        void confirma(JSONObject d, JSONObject k, JSONObject r, Ok fin) throws Exception {
-            String antes = r.optString("estado"); boolean pulsado = r.optLong("clicReservar") > 0;
-            lista(d, l -> {
-                JSONArray a = (JSONArray) l; boolean esta = false; String act = norma(k.getString("actividad")), ini = k.getString("inicio");
-                for (int i = 0; i < a.length(); i++) { JSONObject x = a.getJSONObject(i); String n = norma(x.optString("actividad")); if (k.getString("fecha").equals(x.optString("fecha")) && ini.equals(x.optString("inicio")) && (n.contains(act) || act.contains(n))) esta = true; }
-                if (esta) r.put("estado", pulsado ? "reservada" : "ya_reservada");
-                else if (antes.equals("reservada") || antes.equals("enviada") || antes.equals("ya_reservada")) r.put("estado", "sin_confirmar");
-                fin.va(r);
-            }, m -> { try { if (antes.equals("reservada") || antes.equals("enviada") || antes.equals("ya_reservada")) r.put("estado", "sin_confirmar"); fin.va(r); } catch (Exception e) { } });
         }
     }
     static String norma(String s) { return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").replaceAll("\\s+", " ").trim().toLowerCase(); }
