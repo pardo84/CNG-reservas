@@ -20,7 +20,7 @@ Necesita que el repositorio sea público y dos secretos en **Settings → Secret
 | T − 20 s | Vuelve a pedir el calendario y localiza la clase |
 | T − 12 s | Ensaya: pulsa la clase sin reservar. Si la web ya enseña «Reservar», lo deja a la vista |
 | T − 4 y − 1,5 s | Mantiene la conexión abierta |
-| T | Suelta la petición para que llegue justo cuando el reloj del gimnasio marca la hora: pulsa el «Reservar» que ya estaba a la vista o, si no, la clase y «Reservar». Si la web dice que aún no es la hora, repite durante 8 s |
+| T | Suelta la reserva para que llegue justo cuando el reloj del gimnasio marca la hora. Es una sola petición, la misma que hace el botón «Reservar» de la web, sin abrir antes la clase. Si la web no la acepta así, abre la clase y pulsa «Reservar». Si dice que aún no es la hora, repite durante 8 s |
 | Después | Comprueba en «Mis reservas» que está y avisa. Nunca dice «reservada» sin comprobarlo |
 
 Las contraseñas se cifran con el almacén seguro de Android, no salen en las copias de seguridad y solo se escriben en la web del gimnasio.

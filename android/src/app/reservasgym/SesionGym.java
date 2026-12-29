@@ -195,9 +195,10 @@ public class SesionGym extends Service {
 
     private final class Corredor {
         static final long VENTANA = 8000, REFRESCO = 1200, PAUSA = 60, PASO = 900;
-        final JSONObject d, k; final Ok fin; final long T; final String q, fecha; Pagina p = new Pagina(); Runnable despues; final JSONArray pasos = new JSONArray();
+        final JSONObject d, k; final Ok fin; final long T; final String q, fecha; boolean directa; Pagina p = new Pagina(); Runnable despues; final JSONArray pasos = new JSONArray();
         long refresco; int perdida; boolean lanzado;
-        Corredor(JSONObject d, JSONObject k, Ok fin) throws Exception { this.d = d; this.k = k; this.fin = fin; T = d.getLong("T"); fecha = k.getString("fecha"); q = consulta(d, k); }
+        Corredor(JSONObject d, JSONObject k, Ok fin) throws Exception { this.d = d; this.k = k; this.fin = fin; T = d.getLong("T"); fecha = k.getString("fecha"); q = consulta(d, k); directa = !d.optBoolean("simulacro"); }
+        String con(String algo) { return q.substring(0, q.length() - 1) + "," + algo + "}"; }
         /** Cuándo hay que soltar la petición para que llegue al gimnasio cuando su reloj dé la hora. Sin medida, a la hora exacta. */
         long tiro; boolean medido;
 
@@ -246,7 +247,7 @@ public class SesionGym extends Service {
             if (cargando) { if (rel() < tiro - 6000) h.postDelayed(this::ensaya, 100); return; }
             if (rel() > tiro - 5000) return;
             ensayando = true;
-            p.intento(q.substring(0, q.length() - 1) + ",\"arma\":true}", r -> {
+            p.intento(con("\"arma\":true,\"esperaAbrir\":6000"), r -> {
                 ensayando = false; String e = r.optString("estado"); armada = e.equals("armada");
                 apunta("ensayo: " + (armada ? "la web ya enseña «Reservar», queda a falta de pulsarlo (abrir " + r.optLong("abre") + " ms)" : e + (r.has("abre") ? ", contesta en " + r.optLong("abre") + " ms" : "") + (r.has("aviso") ? " «" + r.optString("aviso") + "»" : "")));
                 if (e.equals("sesion") && rel() < tiro - 6000) recarga(this::ensaya);
@@ -259,6 +260,8 @@ public class SesionGym extends Service {
             en(-3000, () -> p.paciencia = 400);
             if (rel() < tiro - 4000) en(tiro - 4000, () -> p.js("__rg.calienta()", r -> { }, m -> { }));
             if (rel() < tiro - 1500) en(tiro - 1500, () -> p.js("__rg.calienta()&&__rg.sinAnimacion()", r -> { }, m -> { }));
+            // Con datos móviles, la antena se adormece en cuanto deja de haber tráfico y despertarla cuesta unas décimas
+            for (long x : new long[]{ 700, 350 }) if (rel() < tiro - x) en(tiro - x, () -> p.js("__rg.calienta()", r -> { }, m -> { }));
             // Si su reloj va muy atrasado también se prueba a la hora exacta, siempre que dé tiempo a volver antes del momento bueno
             long antes = tiro > PASO ? 0 : tiro; en(antes - 40, () -> { hasta(antes); lanza(); });
         }
@@ -270,13 +273,15 @@ public class SesionGym extends Service {
             long f = tiro - rel(); if (medido && f > 0 && f <= PASO) { if (f > 25) { h.postDelayed(this::lanza, f - 20); return; } hasta(tiro); }
             if ((cargando || ensayando) && rel() < 20000 + tiro) { h.postDelayed(this::lanza, 15); return; }
             if (!lanzado) { lanzado = true; refresco = SystemClock.elapsedRealtime(); }
-            long ini = rel(); boolean ya = armada && !d.optBoolean("simulacro"); armada = false;
-            p.intento(ya ? null : q, r -> {
+            long ini = rel(); boolean ya = armada && !d.optBoolean("simulacro"), corta = directa && !ya; armada = false;
+            p.intento(ya ? null : corta ? con("\"directa\":true") : q, r -> {
                 String e = r.optString("estado"); long c = r.optLong("clicReservar");
-                apunta(e + " (salió en +" + ini + " ms" + (r.has("abre") ? ", abrir " + r.optLong("abre") + " ms" : "") + (c > 0 ? ", «Reservar» pulsado" : "") + ")" + (r.has("aviso") ? " «" + r.optString("aviso") + "»" : ""));
+                apunta(e + " (salió en +" + ini + " ms" + (r.has("abre") ? ", abrir " + r.optLong("abre") + " ms" : "") + (r.optBoolean("directa") ? ", reserva directa" : c > 0 ? ", «Reservar» pulsado" : "") + ")" + (r.has("aviso") ? " «" + r.optString("aviso") + "»" : ""));
                 if (e.equals("desarmada")) { lanza(); return; }
                 // La web ha pedido entrar otra vez: se entra y se sigue, si aún hay tiempo
                 if (e.equals("sesion") && rel() < VENTANA + Math.max(0, tiro)) { recarga(this::lanza); return; }
+                // La web no acepta la reserva de un solo paso: se sigue abriendo la clase
+                if (corta && r.optBoolean("directa") && (e.equals("aviso") || e.equals("no_reservable") || e.equals("error"))) { directa = false; h.post(this::lanza); return; }
                 boolean otra = e.equals("cerrada") || e.equals("no_encontrada") || e.equals("sin_respuesta") || e.equals("no_reservable") || e.equals("aviso") || e.equals("error") || e.equals("sin_intento");
                 // Tras pulsar «Reservar» no se repite a ciegas, salvo que la web haya dicho claramente que no era la hora
                 if (!otra || c > 0 && !e.equals("cerrada") || rel() > VENTANA + Math.max(0, tiro)) { cierra(r); return; }
@@ -291,7 +296,10 @@ public class SesionGym extends Service {
         void cierra(JSONObject r) throws Exception {
             String e = r.optString("estado");
             if (e.equals("simulacro") || e.equals("edad") || d.optBoolean("simulacro")) { acaba(r); return; }
-            p.paciencia = 2000; confirma(d, k, r, x -> acaba((JSONObject) x));
+            p.paciencia = 2000; boolean corta = directa && r.optLong("clicReservar") > 0; confirma(d, k, r, x -> { JSONObject o = (JSONObject) x;
+                // Se envió de un solo paso y «Mis reservas» dice que no está: queda tiempo para hacerlo abriendo la clase
+                if (corta && o.has("reservas") && o.optString("estado").equals("sin_confirmar") && rel() < VENTANA + 6000 + Math.max(0, tiro)) { directa = false; armada = false; apunta("no consta en «Mis reservas»: se intenta abriendo la clase"); recarga(this::lanza); return; }
+                acaba(o); });
         }
         JSONObject estado(String e, String m) { try { return new JSONObject().put("estado", e).put("aviso", String.valueOf(m)); } catch (Exception x) { return new JSONObject(); } }
         void acaba(JSONObject r) { try { r.put("pasos", pasos); fin.va(r); } catch (Exception e) { } p.cierra(); suelta(); }

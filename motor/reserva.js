@@ -127,19 +127,32 @@
 
   // ----- Un intento: clic en la clase → «Reservar» → respuesta -----
   let it = null;
-  // Lo que la web envía al abrir la clase y al confirmar, y cómo es su botón: sirve para poder acortar pasos. No sale del móvil
-  const envios = v => { try { const l = JSON.parse(sessionStorage.getItem('rgEnvios') || '[]'); if (v === undefined) return l; if (v) { l.push(v); sessionStorage.setItem('rgEnvios', JSON.stringify(l.slice(-4))); } else sessionStorage.removeItem('rgEnvios'); } catch (e) {} return []; };
+  // Lo que la web envía al abrir la clase y al confirmar, cuánto tarda y qué contesta: sirve para poder acortar pasos. No sale del móvil
+  const guarda = l => { try { if (l) sessionStorage.setItem('rgEnvios', JSON.stringify(l.slice(-5))); else sessionStorage.removeItem('rgEnvios'); } catch (e) {} };
+  const envio = () => { try { return JSON.parse(sessionStorage.getItem('rgEnvios') || '[]'); } catch (e) { return []; } };
+  const envios = () => envio().map(x => x.q + (x.ms === undefined ? ' → sin respuesta' : ` → ${x.ms} ms`) + (x.r ? ` «${x.r}»` : ''));
   function escucha() {
     if (window.__rgOye) return; window.__rgOye = true;
-    const mira = b => { try { const j = b && (typeof b === 'string' ? new URLSearchParams(b).get('jxncall') : b.get && b.get('jxncall')); if (j) { const q = JSON.parse(j); envios(String(q.name) + ' ' + JSON.stringify(q.args || []).slice(0, 300)); } } catch (e) {} };
-    const f = window.fetch, x = XMLHttpRequest.prototype.send;
-    window.fetch = function (u, o) { mira(o && o.body); return f.apply(this, arguments); };
-    XMLHttpRequest.prototype.send = function (b) { mira(b); return x.apply(this, arguments); };
+    const sale = b => { try { const j = b && (typeof b === 'string' ? new URLSearchParams(b).get('jxncall') : b.get && b.get('jxncall')); if (!j) return null; const q = JSON.parse(j), x = { q: String(q.name) + ' ' + JSON.stringify(q.args || []).slice(0, 200), t: Date.now(), k: Math.random() }; guarda(envio().concat(x)); return x; } catch (e) { return null; } };
+    const llega = (x, r) => { const l = envio(), y = l.find(z => z.k === x.k); if (y) { if (y.ms === undefined) y.ms = Date.now() - y.t; if (r) y.r = limpia(String(r).replace(/\\[nrt]/g, ' ').replace(/\\/g, '').replace(/<[^>]*>/g, ' ')).slice(0, 260); guarda(l); } if (it && it.t1 && x.t >= it.t1) it.contestada = it.contestada || Date.now(); };
+    const f = window.fetch, s = XMLHttpRequest.prototype.send;
+    window.fetch = function (u, o) { const x = sale(o && o.body), p = f.apply(this, arguments); if (x) p.then(r => { const c = r.clone(); llega(x); return c.text().then(t => llega(x, t)); }).catch(() => {}); return p; };
+    XMLHttpRequest.prototype.send = function (b) { const x = sale(b); if (x) this.addEventListener('load', () => llega(x, this.responseText)); return s.apply(this, arguments); };
   }
-  const boton = b => limpia(b.outerHTML).slice(0, 400);
+  // ----- Reservar con una sola petición: lo que lleva el botón «Reservar» de la web ya está en la tarjeta de la clase -----
+  function corta(c, q) {
+    const m = c && /FerPrevisualitzacioReservaClasse\(\s*'?(\d+)'?\s*,\s*'?(\d+)'?\s*,\s*'?(\d+)'?\s*,\s*'?(\d+)'?\s*,\s*'?(\d{4})'?\s*\)/.exec(c.getAttribute('onclick') || ''), h = c && texto(c).match(TRAMO); if (!m || !h) return null;
+    const hh = x => hora(x).replace(':', ''), f = `${m[4]}-${m[3].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+    return f === q.fecha && hh(h[1]) === m[5] ? [...m.slice(1, 6), hh(h[2])] : null;
+  }
+  // Cada vez que la web enseña su botón se comprueba que lleva justo eso. Si una actividad es distinta, con ella no se acorta
+  const clave = q => 'rgCorta:' + norma(q.actividad);
+  function compara(b) { try { const m = /FerReservaClasse\(([^)]*)\)/.exec(b.getAttribute('onclick') || ''), a = corta(busca(it.q), it.q); if (a) localStorage.setItem(clave(it.q), m && m[1].replace(/['"\s]/g, '') === a.join() ? '1' : '0'); } catch (e) {} }
+  const vale = q => { try { return localStorage.getItem(clave(q)) !== '0'; } catch (e) { return true; } };
+  const boton = b => { compara(b); return limpia(b.outerHTML).slice(0, 400); };
   // La web puede saltar a otra página al confirmar: la nota de que ya se pulsó «Reservar» tiene que sobrevivir a ese salto
   const nota = v => { try { if (v === undefined) return +sessionStorage.getItem('rgClic') || 0; if (v) sessionStorage.setItem('rgClic', v); else sessionStorage.removeItem('rgClic'); } catch (e) {} return 0; };
-  function acaba(estado, extra) { if (!it || it.fin) return; it.obs.disconnect(); it.fin = Object.assign({ estado, tarjeta: it.tarjeta, abre: it.abre, respuesta: it.respuesta, clic: it.t0, clicReservar: it.t1 || 0, boton: it.boton, envios: envios() }, extra); cierra(); }
+  function acaba(estado, extra) { if (!it || it.fin) return; it.obs.disconnect(); it.fin = Object.assign({ estado, tarjeta: it.tarjeta, abre: it.abre, respuesta: it.respuesta, clic: it.t0, clicReservar: it.t1 || 0, boton: it.boton, directa: it.directa, envios: envios() }, extra); cierra(); }
   function paso() {
     if (!it || it.fin) return;
     const ahora = Date.now(), e = edad(), c = condiciones();
@@ -168,7 +181,8 @@
     }
     const v = busca(it.q);
     if (v && reservada(v) || [...document.querySelectorAll('.modal, #ferreserva')].some(m => abierto(m) && HECHA.test(norma(m.innerText)))) { it.respuesta = ahora - it.t1; return acaba('reservada'); }
-    if (ahora - it.t1 > it.esperaRespuesta) acaba('enviada');
+    // Ya ha contestado y no enseña nada: no hay más que esperar
+    if (ahora - it.t1 > it.esperaRespuesta || it.contestada && ahora - it.contestada > 1200) acaba('enviada');
   }
   // Ensayo antes de la hora: si la web ya enseña «Reservar», se deja a la vista sin pulsarlo y a la hora solo falta ese paso
   function espera(b) { it.obs.disconnect(); it.listo = b; it.fin = { estado: 'armada', abre: it.abre, tarjeta: it.tarjeta, boton: it.boton }; }
@@ -180,7 +194,7 @@
   const mirando = () => it.obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
   function intenta(q) {
     if (it && !it.fin) it.obs.disconnect();
-    it = null; nota(0); sinAnimacion(); cierra(); escucha(); envios(0);
+    it = null; nota(0); sinAnimacion(); cierra(); escucha(); guarda();
     const c = busca(q);
     if (!c) return { estado: 'no_encontrada', delDia: tarjetas(q.fecha).length };
     if (reservada(c)) return { estado: 'ya_reservada', tarjeta: texto(c).slice(0, 160) };
@@ -188,11 +202,14 @@
     if (c.hasAttribute('onclick') && !c.getAttribute('onclick').trim()) { const p = texto(c).replace(TRAMO, ' ').match(/(\d+)\s*\/\s*(\d+)/); return { estado: p && +p[1] >= +p[2] ? 'llena' : 'no_reservable', tarjeta: texto(c).slice(0, 160) }; }
     it = { q, simulacro: !!q.simulacro, arma: !!q.arma, esperaAbrir: q.esperaAbrir || 2500, esperaRespuesta: q.esperaRespuesta || 4000, tarjeta: texto(c).slice(0, 160), previos: new Set(botones()), fase: 0, clics: 0, pulsado: null, t0: 0, fin: null, obs: new MutationObserver(paso) };
     mirando();
-    it.t0 = Date.now(); c.click(); paso();
+    it.t0 = Date.now();
+    const a = q.directa && vale(q) && typeof window.jaxon_FerReservaClasse === 'function' && corta(c, q);
+    if (a) { it.directa = true; it.fase = 1; it.clics = 1; it.t1 = it.t0; nota(it.t1); window.jaxon_FerReservaClasse(...a); } else c.click();
+    paso();
     return it.fin;
   }
   // Sin intento y en una página de entrada: al pulsar la clase, la web ha pedido entrar otra vez
-  const mira = () => { paso(); if (!it && nota()) return { estado: 'enviada', clicReservar: nota(), envios: envios() }; return it ? it.fin : { estado: campoUsuario() ? 'sesion' : 'sin_intento' }; };
+  const mira = () => { paso(); if (!it && nota() && campoUsuario()) { nota(0); return { estado: 'sesion', envios: envios() }; } if (!it && nota()) return { estado: 'enviada', clicReservar: nota(), envios: envios() }; return it ? it.fin : { estado: campoUsuario() ? 'sesion' : 'sin_intento' }; };
 
   // ----- Mis reservas -----
   const DIA = /(DILLUNS|DIMARTS|DIMECRES|DIJOUS|DIVENDRES|DISSABTE|DIUMENGE)\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i;
