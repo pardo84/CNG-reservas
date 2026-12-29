@@ -107,6 +107,8 @@
 
   // ----- Un intento: clic en la clase → «Reservar» → respuesta -----
   let it = null;
+  // La web puede saltar a otra página al confirmar: la nota de que ya se pulsó «Reservar» tiene que sobrevivir a ese salto
+  const nota = v => { try { if (v === undefined) return +sessionStorage.getItem('rgClic') || 0; if (v) sessionStorage.setItem('rgClic', v); else sessionStorage.removeItem('rgClic'); } catch (e) {} return 0; };
   function acaba(estado, extra) { if (!it || it.fin) return; it.obs.disconnect(); it.fin = Object.assign({ estado, tarjeta: it.tarjeta, abre: it.abre, respuesta: it.respuesta, clic: it.t0, clicReservar: it.t1 || 0 }, extra); cierra(); }
   function paso() {
     if (!it || it.fin) return;
@@ -121,7 +123,7 @@
       if (it.pulsado === t || it.clics >= 2) { if (ahora - it.t1 > it.esperaRespuesta) acaba('enviada'); return; }
       if (!it.fase) it.abre = ahora - it.t0;
       if (it.simulacro) return acaba('simulacro');
-      it.fase = 1; it.pulsado = t; it.clics++; it.t1 = Date.now(); si.click(); return;
+      it.fase = 1; it.pulsado = t; it.clics++; it.t1 = Date.now(); nota(it.t1); si.click(); return;
     }
     if (c && it.fase && HECHA.test(norma(c.innerText))) { deEsta(c); return acaba('reservada'); }
     if (c) { const x = deEsta(c); return acaba(clasifica(x.aviso, it.tarjeta), x); }
@@ -130,7 +132,7 @@
       if (b) {
         it.abre = ahora - it.t0;
         if (it.simulacro) return acaba('simulacro');
-        it.fase = 1; it.clics++; it.t1 = Date.now(); b.click();
+        it.fase = 1; it.clics++; it.t1 = Date.now(); nota(it.t1); b.click();
       } else if (ahora - it.t0 > it.esperaAbrir) acaba('sin_respuesta');
       return;
     }
@@ -140,7 +142,7 @@
   }
   function intenta(q) {
     if (it && !it.fin) it.obs.disconnect();
-    it = null; sinAnimacion(); cierra();
+    it = null; nota(0); sinAnimacion(); cierra();
     const c = busca(q);
     if (!c) return { estado: 'no_encontrada', delDia: tarjetas(q.fecha).length };
     if (reservada(c)) return { estado: 'ya_reservada', tarjeta: texto(c).slice(0, 160) };
@@ -150,7 +152,7 @@
     return it.fin;
   }
   // Sin intento y en una página de entrada: al pulsar la clase, la web ha pedido entrar otra vez
-  const mira = () => { paso(); return it ? it.fin : { estado: campoUsuario() ? 'sesion' : 'sin_intento' }; };
+  const mira = () => { paso(); if (!it && nota()) return { estado: 'enviada', clicReservar: nota() }; return it ? it.fin : { estado: campoUsuario() ? 'sesion' : 'sin_intento' }; };
 
   // ----- Mis reservas -----
   const DIA = /(DILLUNS|DIMARTS|DIMECRES|DIJOUS|DIVENDRES|DISSABTE|DIUMENGE)\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i;

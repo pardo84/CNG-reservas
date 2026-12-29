@@ -1,7 +1,7 @@
 // Imita lo que la app usa de la web del gimnasio. Todos los datos son inventados.
 import http from 'node:http';
-export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, conflicto = false, muda = false, ventana = 'condicions', resultado = false } = {}) {
-  const S = { abre, latencia, animada, plenas, conflicto, muda, ventana, resultado, sesiones: new Map(), reservas: [], registro: [], caduca() { this.sesiones.clear(); }, n: 100 };
+export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, conflicto = false, muda = false, ventana = 'condicions', resultado = false, salta = false } = {}) {
+  const S = { abre, latencia, animada, plenas, conflicto, muda, ventana, resultado, salta, sesiones: new Map(), reservas: [], registro: [], caduca() { this.sesiones.clear(); }, n: 100 };
   const pag = (cuerpo, js = '') => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>.modal{display:none;position:fixed;top:0;background:#fff}.fade{transition:opacity .15s}.day{display:inline-block}</style></head><body>${cuerpo}<script>${js}</script></body></html>`;
   const entrada = err => pag(`<form method="post" class="form-signin" action="/cat"><input id="otro"></form><form method="post" action="" id="formEditar">${err ? `<div class="alert-danger">${err}</div>` : ''}<input id="myusername" name="myusername"><input type="password" id="mypassword" name="mypassword"><input type="checkbox" id="recordar" name="recordar"><input type="submit" value="Entrar"></form>`);
   const DIAS = ['DIUMENGE', 'DILLUNS', 'DIMARTS', 'DIMECRES', 'DIJOUS', 'DIVENDRES', 'DISSABTE'];
@@ -20,7 +20,7 @@ export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, 
     // Como en la web de verdad: la pregunta sale en la misma ventana que los avisos
     const pregunta=()=>m('CondicionsModal','53300001: RESERVA Zona '+q.n+' - '+q.n+' Data '+q.f+' De les '+q.a,'confirma()');
     window.primero=()=>document.getElementById('ferreserva').dataset.doble?pregunta():confirma();
-    window.confirma=()=>llama('/x/reserva?'+new URLSearchParams(q),r=>{if(!r.ok)return m('CondicionsModal',r.t);['ferreserva','CondicionsModal'].forEach(i=>{const e=document.getElementById(i);e.style.display='none';e.classList.remove('show')});if(r.resultado)return m('CondicionsModal',r.resultado);if(!r.muda)jaxon_cambiarFechaCalendario(q.f)});`;
+    window.confirma=()=>llama('/x/reserva?'+new URLSearchParams(q),r=>{if(!r.ok)return m('CondicionsModal',r.t);if(r.salta){location.href='/cat/poliwin/mevesreserves/';return}['ferreserva','CondicionsModal'].forEach(i=>{const e=document.getElementById(i);e.style.display='none';e.classList.remove('show')});if(r.resultado)return m('CondicionsModal',r.resultado);if(!r.muda)jaxon_cambiarFechaCalendario(q.f)});`;
   const MENU = '<nav><a href="/cat/poliwin/slogin-groupclasses/dataAct/fis999">Reserves fisioteràpia</a><a href="/cat/poliwin/slogin-groupclasses/dataAct/abc123">Reserves activitats dirigides</a></nav>';
   const fade = () => S.animada ? 'fade' : '';
   S.servidor = http.createServer((req, res) => {
@@ -52,7 +52,7 @@ export function crea({ abre = 0, latencia = 40, animada = true, plenas = false, 
         if (S.plenas) return json({ t: 'La classe és plena' });
         if (S.conflicto) return json({ t: 'Ja tens una altra reserva en aquesta franja' });
         if (u.pathname === '/x/reserva') S.reservas.push({ id: ++S.n, u: quien, f, n, a });
-        return json({ ok: 1, muda: S.muda, ventana: S.ventana, resultado: S.resultado ? 'Localitzador 53300001. Imprimir' : '' }); }
+        return json({ ok: 1, muda: S.muda, ventana: S.ventana, salta: S.salta, resultado: S.resultado ? 'Localitzador 53300001. Imprimir' : '' }); }
       if (u.pathname.startsWith('/cat/poliwin/mevesreserves')) return html(pag(S.reservas.filter(r => r.u === quien).map(r => { const [y, mo, d] = r.f.split('-');
         return `<div><h3>${DIAS[new Date(r.f + 'T12:00:00Z').getUTCDay()]} ${d}/${mo}/${y}</h3><div><div>${r.n}</div><div>${r.a} - 10:00</div><div>SALA 3</div><a onclick="AnularReservaBootstrap('${r.id}')">Anul·lar</a></div></div>`; }).join('') || '<p>Sense reserves</p>'));
       const an = /anularreserva\/(\d+)\/s/.exec(u.pathname);

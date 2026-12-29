@@ -106,7 +106,7 @@ public class SesionGym extends Service {
         String q = consulta(d, d);
         pag().calendario(d, d.getString("fecha"), p -> p.intento(q, r -> {
             String e = r.optString("estado"); if (e.equals("sesion")) p.usada = 0;
-            if (r.optLong("clicReservar") == 0 && !e.equals("enviada") && !e.equals("reservada") && !e.equals("conflicto") && !e.equals("sin_respuesta")) { fin.va(r); return; }
+            if (r.optLong("clicReservar") == 0 && !e.equals("enviada") && !e.equals("reservada") && !e.equals("conflicto") && !e.equals("sin_respuesta") && !e.equals("sin_intento") && !e.equals("error")) { fin.va(r); return; }
             p.confirma(d, d, r, fin);
         }), mal);
     }

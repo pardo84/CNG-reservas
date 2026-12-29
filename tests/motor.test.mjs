@@ -31,6 +31,9 @@ try {
     caso('clase completa en la tarjeta pero con «Reservar»', {}, async c => { await c.calendario(); await c.g.evaluate(() => document.querySelectorAll('.class div:last-child').forEach(d => { d.innerText = '20/20'; })); assert.equal((await c.intenta(FB)).estado, 'reservada'); }),
     caso('aviso desconocido tras confirmar: consta que se pulsó', { resultado: true }, async c => { await c.calendario(); const r = await c.intenta(FB); assert.equal(r.estado, 'aviso'); assert.ok(r.clicReservar > 0); assert.equal(c.S.reservas.length, 1); }),
     caso('no confirma dos veces si la web tarda', { latencia: 1200 }, async c => { await c.calendario(); assert.equal((await c.intenta(FB)).estado, 'reservada'); assert.equal(c.S.registro.filter(x => x.q === 'reserva').length, 1); }),
+    caso('la web cambia de página tras confirmar', { salta: true }, async c => { await c.calendario(); await c.rg('intenta', { fecha: ISO, ...FB }).catch(() => 0); await c.g.waitForURL('**/mevesreserves/'); const r = await c.hasta(() => c.rg('mira')); assert.equal(r.estado, 'enviada'); assert.ok(r.clicReservar > 0); assert.equal(c.S.reservas.length, 1);
+      // Un intento nuevo no hereda la nota del anterior
+      await c.g.goto(c.B + '/cat/poliwin/groupclasses/dataAct/abc123'); await c.rg('intenta', { fecha: ISO, actividad: 'Yoga', inicio: '06:15' }); assert.equal((await c.rg('mira')).estado, 'sin_intento'); }),
     caso('sesión caducada', {}, async c => { await c.calendario(); c.S.caduca(); await c.g.goto(c.B + '/cat/poliwin/reserves'); assert.equal((await c.rg('estado')).entrada, true); }),
   ]);
 } finally { await nav.close(); }
